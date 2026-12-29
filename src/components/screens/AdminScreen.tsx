@@ -23,6 +23,9 @@ import { AdminHeadmasterSection } from '../admin/AdminHeadmasterSection';
 import { AdminTestimonialsSection } from '../admin/AdminTestimonialsSection';
 import { AdminIdentitySection } from '../admin/AdminIdentitySection';
 import { AdminDatabaseSection } from '../admin/AdminDatabaseSection';
+import { AdminAttendanceSection } from '../admin/AdminAttendanceSection';
+import { AdminPPDBSection } from '../admin/AdminPPDBSection';
+import { AdminSecuritySection } from '../admin/AdminSecuritySection';
 import { AdminUsersSection } from '../admin/AdminUsersSection';
 import { DEFAULT_ROLE_PERMISSIONS, ADMIN_USERS } from '../../data/schoolData';
 import { 
@@ -156,9 +159,10 @@ interface AdminScreenProps {
   onExitAdmin: () => void;
   onNavigateToTab?: (tab: ScreenTab) => void;
   isDarkMode: boolean;
+  onOpenPhpDownload?: () => void;
 }
 
-export type AdminTab = 'traffic' | 'gallery' | 'testimonials' | 'headmaster' | 'identity' | 'articles' | 'ppdb' | 'database' | 'users';
+export type AdminTab = 'traffic' | 'gallery' | 'testimonials' | 'headmaster' | 'identity' | 'articles' | 'ppdb' | 'attendance' | 'database' | 'security' | 'users';
 
 export const AdminScreen: React.FC<AdminScreenProps> = ({
   newsList,
@@ -186,7 +190,8 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   onSelectArticle,
   onExitAdmin,
   onNavigateToTab,
-  isDarkMode
+  isDarkMode,
+  onOpenPhpDownload
 }) => {
   // Active Tab in Admin
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('traffic');
@@ -602,12 +607,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     { id: 'identity', label: 'Identitas Sekolah', icon: Building2 },
     { id: 'articles', label: 'Berita & Berita Acara', icon: FileText },
     { id: 'ppdb', label: 'Pendaftar PPDB', icon: Users, badge: applicants.length },
+    {
+      id: 'attendance',
+      label: 'Presensi Kelas & Siswa',
+      icon: Camera,
+      badge: 'Rekap',
+      badgeColor: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+    },
+    {
+      id: 'database',
+      label: 'Database MySQL',
+      icon: Database,
+      badge: 'MySQL',
+      badgeColor: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-sky-300'
+    },
     { 
-      id: 'database', 
-      label: 'Database Spreadsheet (Google Sheets & Excel)', 
-      icon: FileSpreadsheet, 
-      badge: 'Google Sheets', 
-      badgeColor: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' 
+      id: 'security', 
+      label: 'Keamanan Siber', 
+      icon: ShieldCheck, 
+      badge: 'Aktif', 
+      badgeColor: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300' 
     },
     { 
       id: 'users', 
@@ -662,6 +681,18 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Download Source Code PHP Button */}
+            {onOpenPhpDownload && (
+              <button
+                onClick={onOpenPhpDownload}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition active:scale-95 border border-emerald-400/40"
+                title="Download Source Code PHP Native & MySQL (.zip)"
+              >
+                <Download className="w-3.5 h-3.5 text-amber-300" />
+                <span>Download PHP (.zip)</span>
+              </button>
+            )}
 
             {/* Front-End Preview Button */}
             <button
@@ -1018,81 +1049,26 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           </div>
         )}
 
-        {/* TAB 6: PENDAFTAR PPDB */}
+        {/* TAB 6: PENDAFTAR PPDB (EDIT, HAPUS, VERIFIKASI, CETAK/EXCEL/PDF) */}
         {activeAdminTab === 'ppdb' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl bg-gradient-to-r from-[#0F4374] to-[#17528a] text-white shadow-lg">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950 uppercase tracking-wider">
-                    Sistem Penerimaan Peserta Didik Baru
-                  </span>
-                  <span className="text-xs text-blue-200">{applicants.length} Berkas Terdaftar</span>
-                </div>
-                <h2 className="text-2xl font-black">Data Calon Peserta Didik Baru (PPDB 2026/2027)</h2>
-                <p className="text-xs text-blue-100">
-                  Verifikasi berkas, pantau pilihan jurusan, nilai rapor dan cetak bukti registrasi
-                </p>
-              </div>
-
-              <button
-                onClick={() => {
-                  alert('Data calon siswa berhasil diekspor dalam format Excel / CSV.');
-                }}
-                className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-md transition-all self-start sm:self-auto"
-              >
-                <span>Unduh Laporan Excel</span>
-              </button>
-            </div>
-
-            {/* Applicants Table */}
-            <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 uppercase font-semibold tracking-wider border-b border-slate-200 dark:border-slate-800">
-                    <tr>
-                      <th className="py-3.5 px-4">No. Registrasi & Nama</th>
-                      <th className="py-3.5 px-4">NISN</th>
-                      <th className="py-3.5 px-4">Asal Sekolah</th>
-                      <th className="py-3.5 px-4">Pilihan Jurusan</th>
-                      <th className="py-3.5 px-4">Jalur & Nilai</th>
-                      <th className="py-3.5 px-4 text-center">Status Verifikasi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-300">
-                    {applicants.map((app) => (
-                      <tr key={app.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900 dark:text-white">{app.fullName}</div>
-                          <div className="text-[10px] text-slate-400 font-mono">{app.id}</div>
-                        </td>
-                        <td className="py-3.5 px-4 font-mono">{app.nisn}</td>
-                        <td className="py-3.5 px-4">{app.originSchool}</td>
-                        <td className="py-3.5 px-4">
-                          <span className="font-bold text-[#0F4374] dark:text-sky-300">{app.firstMajor}</span>
-                          <span className="text-[10px] text-slate-400 block">Pilihan 2: {app.secondMajor}</span>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
-                            {app.track}
-                          </span>
-                          <span className="text-[10px] text-slate-400 block mt-0.5">Rata Rapor: {app.avgReportScore}</span>
-                        </td>
-                        <td className="py-3.5 px-4 text-center">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                            {app.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <AdminPPDBSection
+            applicants={applicants}
+            onUpdateApplicants={onUpdateApplicants || (() => {})}
+            currentAdminName={adminUser.name}
+            schoolName={schoolInfo.name}
+            isDarkMode={isDarkMode}
+          />
         )}
 
-        {/* TAB 7: DATABASE SPREADSHEET (GOOGLE SHEETS & EXCEL) */}
+        {/* TAB 6B: REKAP PRESENSI PER KELAS & PER SISWA */}
+        {(userHasAccess('attendance') || userHasAccess('ppdb') || userHasAccess('database')) && activeAdminTab === 'attendance' && (
+          <AdminAttendanceSection
+            schoolName={schoolInfo.name}
+            isDarkMode={isDarkMode}
+          />
+        )}
+
+        {/* TAB 7: DATABASE MYSQL */}
         {userHasAccess('database') && activeAdminTab === 'database' && (
           <AdminDatabaseSection
             newsList={newsList}
@@ -1110,7 +1086,15 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           />
         )}
 
-        {/* TAB 8: HAK AKSES & AKUN ADMIN CMS */}
+        {/* TAB 8: PUSAT KEAMANAN SIBER */}
+        {(userHasAccess('security') || userHasAccess('database')) && activeAdminTab === 'security' && (
+          <AdminSecuritySection
+            isDarkMode={isDarkMode}
+            onOpenPhpDownload={onOpenPhpDownload}
+          />
+        )}
+
+        {/* TAB 9: HAK AKSES & AKUN ADMIN CMS */}
         {userHasAccess('users') && activeAdminTab === 'users' && (
           <AdminUsersSection
             adminUsers={adminUsers}

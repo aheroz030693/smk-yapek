@@ -1,27 +1,58 @@
-import React, { useState } from 'react';
-import { DEMO_SCHEDULE, DEMO_GRADES, SCHOOL_INFO } from '../../data/schoolData';
-import { 
-  User, 
-  Calendar, 
-  Clock, 
-  BookOpen, 
-  Award, 
-  FileCheck, 
-  Download, 
-  CheckCircle, 
-  AlertCircle, 
-  Building,
-  CheckCircle2
+import React, { useCallback, useState } from 'react';
+import { DEMO_SCHEDULE, DEMO_GRADES } from '../../data/schoolData';
+import {
+  Calendar,
+  Clock,
+  BookOpen,
+  Award,
+  Camera,
+  Download,
+  CheckCircle2,
+  X,
+  Printer,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
+import { AICameraAttendancePanel } from '../sia/AICameraAttendancePanel';
+import {
+  computeMonthlyRecaps,
+  formatMonthLabel,
+  loadAllAttendanceRecords,
+} from '../../data/attendanceData';
+import {
+  printBorderedReport,
+  exportBorderedExcel,
+  exportBorderedPdf,
+} from '../../utils/reportExport';
 
 interface SIAScreenProps {
   isDarkMode: boolean;
 }
 
-export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode }) => {
+export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode: _isDarkMode }) => {
   const [selectedDay, setSelectedDay] = useState<string>('Senin');
   const [activeTab, setActiveTab] = useState<'jadwal' | 'nilai' | 'presensi' | 'materi'>('jadwal');
-  const [hasCheckedIn, setHasCheckedIn] = useState(true);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [attendanceBanner, setAttendanceBanner] = useState<{
+    monthLabel: string;
+    attendancePercentage: number;
+  }>(() => {
+    const recaps = computeMonthlyRecaps(
+      loadAllAttendanceRecords().filter((r) => r.studentId === 'std-001')
+    );
+    const latest = recaps[0];
+    return {
+      monthLabel: latest ? formatMonthLabel(latest.periodMonth) : 'Bulan Ini',
+      attendancePercentage: latest ? latest.attendancePercentage : 0,
+    };
+  });
+
+  const handleAttendanceStatsChange = useCallback(
+    (stats: { monthLabel: string; attendancePercentage: number }) => {
+      setAttendanceBanner(stats);
+    },
+    []
+  );
 
   const days = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
   const filteredSchedule = DEMO_SCHEDULE.filter((s) => s.day === selectedDay);
@@ -57,8 +88,12 @@ export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode }) => {
           {/* Quick Stats or Actions */}
           <div className="flex items-center gap-3">
             <div className="px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-center">
-              <div className="text-[10px] text-slate-400 uppercase font-bold">Kehadiran Bulan Ini</div>
-              <div className="text-lg font-black text-emerald-600 dark:text-emerald-400">96.8%</div>
+              <div className="text-[10px] text-slate-400 uppercase font-bold">
+                Kehadiran ({attendanceBanner.monthLabel})
+              </div>
+              <div className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                {attendanceBanner.attendancePercentage.toFixed(1)}%
+              </div>
             </div>
             <div className="px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-center">
               <div className="text-[10px] text-slate-400 uppercase font-bold">IPK Semester Ini</div>
@@ -101,8 +136,8 @@ export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode }) => {
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            <FileCheck className="w-4 h-4 text-amber-400" />
-            <span>Presensi Digital</span>
+            <Camera className="w-4 h-4 text-amber-400" />
+            <span>Presensi Kamera AI</span>
           </button>
 
           <button
@@ -176,18 +211,69 @@ export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode }) => {
       {/* TAB 2: E-RAPOR & NILAI */}
       {activeTab === 'nilai' && (
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
-          <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">Transkrip Nilai Akademik Siswa</h3>
-              <p className="text-xs text-slate-500">Tahun Ajaran 2026/2027 • Semester 1 (Ganjil)</p>
+              <p className="text-xs text-slate-500">Tahun Ajaran 2026/2027 • Semester 1 (Ganjil) • Ahmad Fauzi Alamsyah (XI TKJ 1)</p>
             </div>
-            <button
-              onClick={() => window.print()}
-              className="px-4 py-2 rounded-xl bg-[#0F4374] text-white text-xs font-bold flex items-center gap-2 hover:bg-blue-900"
-            >
-              <Download className="w-4 h-4" />
-              <span>Unduh E-Rapor PDF</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  printBorderedReport({
+                    title: 'TRANSKRIP NILAI AKADEMIK (E-RAPOR)',
+                    subtitle: 'Ahmad Fauzi Alamsyah • NISN: 0072819283 • Kelas: XI TKJ 1',
+                    fileName: 'erapor_0072819283_ganjil',
+                    headers: ['No', 'Mata Pelajaran', 'Pengajar', 'KKM', 'Pengetahuan', 'Keterampilan', 'Predikat', 'Status'],
+                    rows: DEMO_GRADES.map((g, i) => [i + 1, g.subject, g.teacher, g.kkm, g.knowledgeScore, g.skillScore, g.grade, g.status]),
+                    centerColumns: [0, 3, 4, 5, 6, 7],
+                    orientation: 'portrait',
+                    signatureRight: { title: 'Wali Kelas XI TKJ 1', name: 'Budi Santoso, S.Kom.' },
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Cetak</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportBorderedExcel({
+                    title: 'TRANSKRIP NILAI AKADEMIK (E-RAPOR)',
+                    subtitle: 'Ahmad Fauzi Alamsyah • NISN: 0072819283 • Kelas: XI TKJ 1',
+                    fileName: 'erapor_0072819283_ganjil',
+                    headers: ['No', 'Mata Pelajaran', 'Pengajar', 'KKM', 'Pengetahuan', 'Keterampilan', 'Predikat', 'Status'],
+                    rows: DEMO_GRADES.map((g, i) => [i + 1, g.subject, g.teacher, g.kkm, g.knowledgeScore, g.skillScore, g.grade, g.status]),
+                    centerColumns: [0, 3, 4, 5, 6, 7],
+                    orientation: 'portrait',
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel (.xls)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportBorderedPdf({
+                    title: 'TRANSKRIP NILAI AKADEMIK (E-RAPOR)',
+                    subtitle: 'Ahmad Fauzi Alamsyah • NISN: 0072819283 • Kelas: XI TKJ 1',
+                    fileName: 'erapor_0072819283_ganjil',
+                    headers: ['No', 'Mata Pelajaran', 'Pengajar', 'KKM', 'Pengetahuan', 'Keterampilan', 'Predikat', 'Status'],
+                    rows: DEMO_GRADES.map((g, i) => [i + 1, g.subject, g.teacher, g.kkm, g.knowledgeScore, g.skillScore, g.grade, g.status]),
+                    centerColumns: [0, 3, 4, 5, 6, 7],
+                    orientation: 'portrait',
+                    signatureRight: { title: 'Wali Kelas XI TKJ 1', name: 'Budi Santoso, S.Kom.' },
+                  })
+                }
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -234,82 +320,65 @@ export const SIAScreen: React.FC<SIAScreenProps> = ({ isDarkMode }) => {
         </div>
       )}
 
-      {/* TAB 3: PRESENSI DIGITAL */}
+      {/* TAB 3: PRESENSI KAMERA AI & REKAP BULANAN */}
       {activeTab === 'presensi' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="md:col-span-1 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">Presensi Hari Ini</h4>
-            <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-center space-y-2">
-              <CheckCircle className="w-8 h-8 text-emerald-600 mx-auto" />
-              <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
-                {hasCheckedIn ? 'Hadir Tepat Waktu' : 'Belum Melakukan Presensi'}
-              </div>
-              <div className="text-xs text-emerald-700 dark:text-emerald-300">
-                Waktu masuk: 06:55 WIB (Kampus SMK YAPEK Gombong)
-              </div>
-            </div>
-
-            <button
-              onClick={() => setHasCheckedIn(!hasCheckedIn)}
-              className="w-full py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              Simulasi Status Presensi
-            </button>
-          </div>
-
-          <div className="md:col-span-2 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">Rekap Absensi Semester Ganjil</h4>
-            <div className="grid grid-cols-4 gap-3 text-center">
-              <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                <div className="text-2xl font-black">72</div>
-                <div className="text-[11px] font-semibold">Hadir</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                <div className="text-2xl font-black">2</div>
-                <div className="text-[11px] font-semibold">Sakit</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                <div className="text-2xl font-black">1</div>
-                <div className="text-[11px] font-semibold">Izin</div>
-              </div>
-              <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                <div className="text-2xl font-black">0</div>
-                <div className="text-[11px] font-semibold">Alpa</div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <AICameraAttendancePanel
+          studentId="std-001"
+          studentName="Ahmad Fauzi Alamsyah"
+          classNameLabel="XI TKJ 1"
+          nisn="0072819283"
+          onStatsChange={handleAttendanceStatsChange}
+        />
       )}
 
       {/* TAB 4: MATERI & E-LEARNING */}
       {activeTab === 'materi' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            { title: 'Modul Konfigurasi Routing Dinamis OSPF & BGP', author: 'Budi Santoso, S.Kom.', size: '4.2 MB', ext: 'PDF' },
-            { title: 'Panduan Praktik Penyambungan Kabel Fiber Optik (Splicing)', author: 'Eko Prasetyo, S.T.', size: '6.8 MB', ext: 'PDF' },
-            { title: 'Bahan Ajar Kewirausahaan Digital & Business Model Canvas', author: 'Dra. Sri Mulyani', size: '3.1 MB', ext: 'PDF' },
-            { title: 'Vocational English: Job Interview & Resume Preparation', author: 'Nur Endah, S.Pd.', size: '2.5 MB', ext: 'PDF' },
-          ].map((item, idx) => (
-            <div
-              key={idx}
-              className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                  {item.ext}
-                </span>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h4>
-                <p className="text-xs text-slate-500">Oleh: {item.author} • {item.size}</p>
-              </div>
-
+        <div className="space-y-4">
+          {downloadNotice && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{downloadNotice}</span>
               <button
-                onClick={() => alert(`Mengunduh materi: ${item.title}`)}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#0F4374] hover:text-white transition-all text-slate-700 dark:text-slate-300"
+                type="button"
+                onClick={() => setDownloadNotice(null)}
+                aria-label="Tutup notifikasi"
               >
-                <Download className="w-4 h-4" />
+                <X className="w-4 h-4" />
               </button>
             </div>
-          ))}
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[
+              { title: 'Modul Konfigurasi Routing Dinamis OSPF & BGP', author: 'Budi Santoso, S.Kom.', size: '4.2 MB', ext: 'PDF' },
+              { title: 'Panduan Praktik Penyambungan Kabel Fiber Optik (Splicing)', author: 'Eko Prasetyo, S.T.', size: '6.8 MB', ext: 'PDF' },
+              { title: 'Bahan Ajar Kewirausahaan Digital & Business Model Canvas', author: 'Dra. Sri Mulyani', size: '3.1 MB', ext: 'PDF' },
+              { title: 'Vocational English: Job Interview & Resume Preparation', author: 'Nur Endah, S.Pd.', size: '2.5 MB', ext: 'PDF' },
+            ].map((item, idx) => (
+              <div
+                key={idx}
+                className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                    {item.ext}
+                  </span>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h4>
+                  <p className="text-xs text-slate-500">Oleh: {item.author} • {item.size}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDownloadNotice(
+                      `Menyiapkan unduhan materi: ${item.title} (${item.size} ${item.ext}).`
+                    )
+                  }
+                  className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#0F4374] hover:text-white transition-all text-slate-700 dark:text-slate-300"
+                >
+                  <Download className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

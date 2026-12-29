@@ -22,16 +22,16 @@ export interface DatabaseConnectionConfig {
   connectionString?: string;
 }
 
-// Default production/development config loaded from environment variables
+// Default production/development config loaded from environment variables (MySQL utama)
 export const dbConfig: DatabaseConnectionConfig = {
-  client: (typeof process !== 'undefined' && process.env?.DB_CLIENT === 'mysql') ? 'mysql' : 'postgresql',
+  client: (typeof process !== 'undefined' && process.env?.DB_CLIENT === 'postgresql') ? 'postgresql' : 'mysql',
   host: (typeof process !== 'undefined' && process.env?.DB_HOST) || 'localhost',
-  port: (typeof process !== 'undefined' && process.env?.DB_PORT) 
-    ? parseInt(process.env.DB_PORT, 10) 
-    : ((typeof process !== 'undefined' && process.env?.DB_CLIENT === 'mysql') ? 3306 : 5432),
+  port: (typeof process !== 'undefined' && process.env?.DB_PORT)
+    ? parseInt(process.env.DB_PORT, 10)
+    : ((typeof process !== 'undefined' && process.env?.DB_CLIENT === 'postgresql') ? 5432 : 3306),
   database: (typeof process !== 'undefined' && process.env?.DB_NAME) || 'smk_yapek_db',
-  user: (typeof process !== 'undefined' && process.env?.DB_USER) || 'yapek_admin',
-  password: (typeof process !== 'undefined' && process.env?.DB_PASSWORD) || 'yapek_secure_password_2026',
+  user: (typeof process !== 'undefined' && process.env?.DB_USER) || 'root',
+  password: (typeof process !== 'undefined' && process.env?.DB_PASSWORD) || '',
   ssl: (typeof process !== 'undefined' && process.env?.DB_SSL === 'true'),
   pool: {
     min: (typeof process !== 'undefined' && process.env?.DB_POOL_MIN) ? parseInt(process.env.DB_POOL_MIN, 10) : 2,
@@ -39,8 +39,8 @@ export const dbConfig: DatabaseConnectionConfig = {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000,
   },
-  connectionString: (typeof process !== 'undefined' && process.env?.DATABASE_URL) 
-    || 'postgresql://yapek_admin:yapek_secure_password_2026@localhost:5432/smk_yapek_db?sslmode=disable'
+  connectionString: (typeof process !== 'undefined' && process.env?.DATABASE_URL)
+    || 'mysql://root:@localhost:3306/smk_yapek_db'
 };
 
 /**

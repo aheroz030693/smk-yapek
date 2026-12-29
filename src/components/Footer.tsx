@@ -2,15 +2,16 @@ import React from 'react';
 import { SchoolLogo } from './SchoolLogo';
 import { SCHOOL_INFO, MAJORS } from '../data/schoolData';
 import { ScreenTab, SchoolIdentity } from '../types';
-import { MapPin, Phone, Mail, Globe, Award, ShieldCheck, Clock, ArrowUpRight, Instagram } from 'lucide-react';
+import { MapPin, Phone, Mail, Globe, Award, ShieldCheck, Clock, ArrowUpRight, Instagram, Download } from 'lucide-react';
 
 interface FooterProps {
   onSelectTab: (tab: ScreenTab) => void;
   isDarkMode: boolean;
   schoolInfo?: SchoolIdentity;
+  onOpenPhpDownload?: () => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onSelectTab, isDarkMode, schoolInfo }) => {
+export const Footer: React.FC<FooterProps> = ({ onSelectTab, isDarkMode, schoolInfo, onOpenPhpDownload }) => {
   const info = schoolInfo || SCHOOL_INFO;
   return (
     <footer className={`border-t transition-colors ${
@@ -149,6 +150,17 @@ export const Footer: React.FC<FooterProps> = ({ onSelectTab, isDarkMode, schoolI
                 <span className="px-1.5 py-0.5 rounded text-[9px] bg-blue-600 text-white font-bold">Admin</span>
               </button>
             </li>
+            {onOpenPhpDownload && (
+              <li>
+                <button
+                  onClick={onOpenPhpDownload}
+                  className="hover:text-emerald-400 text-emerald-300 font-bold transition-colors flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Download Source Code PHP (.ZIP)</span>
+                </button>
+              </li>
+            )}
           </ul>
         </div>
 

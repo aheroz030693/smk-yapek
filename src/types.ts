@@ -63,7 +63,10 @@ export interface PPDBApplicant {
   secondMajor: string;
   track: 'Reguler' | 'Prestasi' | 'Afirmasi / KIP';
   avgReportScore: number;
-  status: 'Menunggu Verifikasi' | 'Berkas Lengkap' | 'Lolos Seleksi Administrasi' | 'Diterima';
+  status: 'Menunggu Verifikasi' | 'Berkas Lengkap' | 'Lolos Seleksi Administrasi' | 'Diterima' | 'Cadangan' | 'Ditolak';
+  notes?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
   registeredAt: string;
 }
 
@@ -171,12 +174,14 @@ export type AdminRole =
 export type AdminPermission =
   | 'articles'       // Berita & Warta Sekolah
   | 'ppdb'           // Pendaftar PPDB Online
+  | 'attendance'     // Rekap Presensi Kelas & Siswa
   | 'gallery'        // Galeri Kegiatan Sekolah
   | 'testimonials'   // Testimoni Alumni
   | 'headmaster'     // Foto & Sambutan Kepala Sekolah
   | 'identity'       // Identitas & Kontak Sekolah
   | 'traffic'        // Trafik & Analisis Pengunjung
-  | 'database'       // Backup Database & SQL
+  | 'database'       // Database MySQL & Skrip SQL
+  | 'security'       // Pusat Keamanan Siber & Proteksi
   | 'users';         // Hak Akses & Akun Admin
 
 export interface AdminUser {

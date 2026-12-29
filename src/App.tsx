@@ -42,17 +42,45 @@ import { ContactScreen } from './components/screens/ContactScreen';
 import { AdminScreen } from './components/screens/AdminScreen';
 import { ArticleDetailModal } from './components/ArticleDetailModal';
 import { YagoAssistantModal } from './components/YagoAssistantModal';
-import { Sparkles, ArrowUp } from 'lucide-react';
+import { PhpSourceDownloadModal } from './components/PhpSourceDownloadModal';
+import { SESSION_IDLE_TIMEOUT_MS } from './utils/security';
+import { Sparkles, ArrowUp, ShieldAlert, X } from 'lucide-react';
+
+const stripAdminPassword = (user: AdminUser): AdminUser => {
+  const { password: _password, ...safeUser } = user;
+  return safeUser;
+};
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<ScreenTab>('home');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
+  const [isPhpDownloadOpen, setIsPhpDownloadOpen] = useState<boolean>(false);
   const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
 
   // Dynamic news state with view tracking
   const [newsList, setNewsList] = useState<NewsItem[]>(NEWS_LIST);
-  const [applicants, setApplicants] = useState<PPDBApplicant[]>(INITIAL_APPLICANTS);
+  const [applicants, setApplicants] = useState<PPDBApplicant[]>(() => {
+    try {
+      const saved = localStorage.getItem('smk_yapek_ppdb_applicants_v2');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // fallback
+    }
+    return INITIAL_APPLICANTS;
+  });
+
+  const handleUpdateApplicants = (updated: PPDBApplicant[]) => {
+    setApplicants(updated);
+    try {
+      localStorage.setItem('smk_yapek_ppdb_applicants_v2', JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+  };
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
 
   // CMS Dynamic State
@@ -105,12 +133,14 @@ export default function App() {
   const [topPages, setTopPages] = useState<TopPageTraffic[]>(INITIAL_TOP_PAGES);
   const [visitorLogs, setVisitorLogs] = useState<VisitorLog[]>(INITIAL_VISITOR_LOGS);
 
-  // Admin Authentication State
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  // Admin Authentication State (password stripped before persisting)
   const [adminUser, setAdminUser] = useState<AdminUser | null>(() => {
     try {
       const saved = localStorage.getItem('smk_yapek_admin_session');
       if (saved) {
-        return JSON.parse(saved);
+        return stripAdminPassword(JSON.parse(saved) as AdminUser);
       }
     } catch {
       // ignore parsing error
@@ -139,19 +169,48 @@ export default function App() {
       // ignore
     }
 
-    // Sync logged-in session if current admin was edited
+    // Sync logged-in session if current admin was edited (never persist password)
     if (adminUser) {
       const matched = updated.find((u) => u.id === adminUser.id);
       if (matched) {
-        setAdminUser(matched);
+        const safeMatched = stripAdminPassword(matched);
+        setAdminUser(safeMatched);
         try {
-          localStorage.setItem('smk_yapek_admin_session', JSON.stringify(matched));
+          localStorage.setItem('smk_yapek_admin_session', JSON.stringify(safeMatched));
         } catch {
           // ignore
         }
       }
     }
   };
+
+  // Auto-logout admin session after 30 minutes of inactivity
+  useEffect(() => {
+    if (!adminUser) return;
+    let timeoutId: number;
+
+    const resetIdleTimer = () => {
+      window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(() => {
+        setAdminUser(null);
+        try {
+          localStorage.removeItem('smk_yapek_admin_session');
+        } catch {
+          // ignore
+        }
+        setSessionNotice('Sesi admin Anda berakhir otomatis karena tidak aktif selama 30 menit demi keamanan akun.');
+      }, SESSION_IDLE_TIMEOUT_MS);
+    };
+
+    const events: Array<keyof WindowEventMap> = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+    resetIdleTimer();
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+    };
+  }, [adminUser]);
 
   // Sync dark mode with root HTML element
   useEffect(() => {
@@ -207,9 +266,11 @@ export default function App() {
 
   // Admin Auth Handlers
   const handleLoginSuccess = (user: AdminUser) => {
-    setAdminUser(user);
+    const safeUser = stripAdminPassword(user);
+    setSessionNotice(null);
+    setAdminUser(safeUser);
     try {
-      localStorage.setItem('smk_yapek_admin_session', JSON.stringify(user));
+      localStorage.setItem('smk_yapek_admin_session', JSON.stringify(safeUser));
     } catch {
       // localStorage may fail in sandboxed iframes
     }
@@ -259,7 +320,25 @@ export default function App() {
         onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
         onOpenAssistant={() => setIsAssistantOpen(true)}
         schoolInfo={schoolInfo}
+        onOpenPhpDownload={() => setIsPhpDownloadOpen(true)}
       />
+
+      {/* Idle Timeout Security Notice */}
+      {sessionNotice && (
+        <div className="bg-amber-500 text-slate-950 px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+            <span>{sessionNotice}</span>
+          </div>
+          <button
+            onClick={() => setSessionNotice(null)}
+            aria-label="Tutup pemberitahuan sesi"
+            className="p-0.5 rounded hover:bg-black/10"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Main Screen Content */}
       <main className="flex-1">
@@ -322,7 +401,7 @@ export default function App() {
             onLoginSuccess={handleLoginSuccess}
             onLogoutAdmin={handleLogoutAdmin}
             onUpdateNews={setNewsList}
-            onUpdateApplicants={setApplicants}
+            onUpdateApplicants={handleUpdateApplicants}
             onUpdateSchoolInfo={handleUpdateSchoolInfo}
             onUpdateHeadmaster={setHeadmaster}
             onUpdateTestimonials={setTestimonials}
@@ -332,6 +411,7 @@ export default function App() {
             onExitAdmin={() => handleTabChange('home')}
             onNavigateToTab={handleTabChange}
             isDarkMode={isDarkMode}
+            onOpenPhpDownload={() => setIsPhpDownloadOpen(true)}
           />
         )}
       </main>
@@ -341,6 +421,7 @@ export default function App() {
         onSelectTab={handleTabChange}
         isDarkMode={isDarkMode}
         schoolInfo={schoolInfo}
+        onOpenPhpDownload={() => setIsPhpDownloadOpen(true)}
       />
 
       {/* Article Detail Reader Modal with Related Articles & Live Views */}
@@ -355,6 +436,21 @@ export default function App() {
           handleTabChange('admin');
         }}
         isDarkMode={isDarkMode}
+      />
+
+      {/* PHP Source Code Downloader Modal */}
+      <PhpSourceDownloadModal
+        isOpen={isPhpDownloadOpen}
+        onClose={() => setIsPhpDownloadOpen(false)}
+        isDarkMode={isDarkMode}
+        mediaState={{
+          schoolInfo,
+          headmaster,
+          newsList,
+          galleryItems: activityGallery,
+          testimonials,
+          adminUsers,
+        }}
       />
 
       {/* Floating Action Buttons */}

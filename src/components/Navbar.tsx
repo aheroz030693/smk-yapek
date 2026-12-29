@@ -18,7 +18,8 @@ import {
   Home, 
   HelpCircle,
   ExternalLink,
-  ShieldCheck
+  ShieldCheck,
+  Download
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -28,6 +29,7 @@ interface NavbarProps {
   onToggleDarkMode: () => void;
   onOpenAssistant: () => void;
   schoolInfo?: SchoolIdentity;
+  onOpenPhpDownload?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -36,7 +38,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   isDarkMode,
   onToggleDarkMode,
   onOpenAssistant,
-  schoolInfo
+  schoolInfo,
+  onOpenPhpDownload
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const info = schoolInfo || SCHOOL_INFO;
@@ -81,6 +84,17 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Right: Quick actions */}
           <div className="flex items-center gap-2.5 ml-auto">
+            {onOpenPhpDownload && (
+              <button
+                onClick={onOpenPhpDownload}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold transition-all text-[11px] border border-emerald-400/50 shadow-sm active:scale-95"
+                title="Download Source Code PHP & MySQL (.zip)"
+              >
+                <Download className="w-3.5 h-3.5 text-amber-300" />
+                <span>Download PHP (.zip)</span>
+              </button>
+            )}
+
             <button
               onClick={() => handleNavClick('admin')}
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-900/70 hover:bg-blue-800 text-blue-200 hover:text-white font-semibold transition-all text-[11px] border border-blue-700/60"
@@ -226,6 +240,18 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
 
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
+              {onOpenPhpDownload && (
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenPhpDownload();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-emerald-600 text-white font-bold text-sm shadow-sm"
+                >
+                  <Download className="w-4 h-4 text-amber-300" />
+                  <span>Download Source Code PHP (.ZIP)</span>
+                </button>
+              )}
               <button
                 onClick={() => {
                   setMobileMenuOpen(false);

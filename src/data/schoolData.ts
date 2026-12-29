@@ -730,12 +730,12 @@ export const ALUMNI_TESTIMONIALS: AlumniTestimonial[] = [
 ];
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
-  'Super Admin CMS': ['articles', 'ppdb', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'users'],
+  'Super Admin CMS': ['articles', 'ppdb', 'attendance', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'security', 'users'],
   'Admin Humas & Redaksi': ['articles', 'gallery', 'testimonials', 'traffic'],
-  'Kepala Sekolah': ['headmaster', 'traffic', 'articles', 'gallery', 'testimonials'],
-  'Admin PPDB & Kesiswaan': ['ppdb', 'traffic'],
+  'Kepala Sekolah': ['headmaster', 'traffic', 'articles', 'gallery', 'testimonials', 'attendance'],
+  'Admin PPDB & Kesiswaan': ['ppdb', 'attendance', 'traffic'],
   'Admin BKK & Alumni': ['testimonials', 'articles', 'traffic'],
-  'Admin IT & Operator': ['database', 'traffic', 'identity', 'users']
+  'Admin IT & Operator': ['database', 'attendance', 'security', 'traffic', 'identity', 'users']
 };
 
 export const ADMIN_USERS: AdminUser[] = [
@@ -749,7 +749,7 @@ export const ADMIN_USERS: AdminUser[] = [
     department: 'Unit Sistem Informasi & IT Center',
     phone: '0812-3456-7890',
     status: 'active',
-    permissions: ['articles', 'ppdb', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'users'],
+    permissions: ['articles', 'ppdb', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'security', 'users'],
     lastLogin: 'Hari ini, 08:30 WIB',
     createdAt: '01 Juli 2025'
   },

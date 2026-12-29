@@ -110,11 +110,19 @@ export const AVAILABLE_MODULES: {
     icon: BarChart3, 
     badgeColor: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-900' 
   },
+  {
+    id: 'attendance',
+    label: 'Presensi Kelas & Siswa',
+    shortLabel: 'Presensi Siswa',
+    desc: 'Rekap kehadiran kamera AI per kelas dan per siswa, koreksi harian, cetak & ekspor Excel/PDF',
+    icon: Camera,
+    badgeColor: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-900'
+  },
   { 
     id: 'database', 
-    label: 'Database & Skrip SQL', 
-    shortLabel: 'Database SQL',
-    desc: 'Akses skema DDL 12 tabel, backup struktur data, dan ekspor SQL', 
+    label: 'Database MySQL', 
+    shortLabel: 'Database MySQL',
+    desc: 'Akses 30 tabel relasional MySQL, 7 SQL Views, 3 Triggers, dan unduhan skrip SQL/PHP', 
     icon: Database, 
     badgeColor: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-900' 
   },
