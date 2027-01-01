@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   query,
   where,
@@ -801,6 +802,37 @@ export async function syncAdminsToFirestore(prev: AdminUser[], next: AdminUser[]
     if (ops > 0) await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'admins');
+  }
+}
+
+export async function ensureSuperAdminFirestoreProfile(profile: AdminUser): Promise<void> {
+  const uid = sanitizeId(profile.id, 'admin');
+  const ref = doc(db, 'admins', uid);
+  const fullPayload = toFirestoreAdminRecord({
+    ...profile,
+    id: uid,
+    status: 'active',
+  });
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, fullPayload);
+    } else {
+      await updateDoc(ref, {
+        name: fullPayload.name,
+        email: fullPayload.email,
+        role: fullPayload.role,
+        department: fullPayload.department,
+        phone: fullPayload.phone,
+        avatar: fullPayload.avatar,
+        active: true,
+        permissions: fullPayload.permissions,
+        lastLogin: fullPayload.lastLogin,
+        updatedAt: fullPayload.updatedAt,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `admins/${uid}`);
   }
 }
 

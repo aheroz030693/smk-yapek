@@ -6,8 +6,10 @@ import {
   db,
   googleProvider,
   BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  formatFirebaseAuthError,
   testFirestoreConnection,
 } from '../firebase';
+import { ensureSuperAdminFirestoreProfile } from '../services/firebaseService';
 import { AdminUser } from '../types';
 import { DEFAULT_ROLE_PERMISSIONS } from '../data/schoolData';
 
@@ -93,19 +95,32 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const signInWithGoogleAdmin = async (): Promise<AdminUser> => {
-    const cred = await signInWithPopup(auth, googleProvider);
+    let cred;
+    try {
+      cred = await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
     const user = cred.user;
     if (!user.email || !user.emailVerified) {
       await signOut(auth);
       throw new Error('Akun Google Anda belum terverifikasi emailnya.');
     }
 
+    const nowLabel =
+      new Intl.DateTimeFormat('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date()) + ' WIB';
+
     const isBootstrap =
       user.email.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL.toLowerCase();
 
     if (isBootstrap) {
-      setIsFirestoreAdmin(true);
-      return {
+      const superProfile: AdminUser = {
         id: user.uid,
         name: user.displayName || 'Super Admin SMK YAPEK',
         email: user.email,
@@ -114,21 +129,22 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         department: 'Pimpinan & Super Admin Firebase',
         status: 'active',
         permissions: DEFAULT_ROLE_PERMISSIONS['Super Admin CMS'],
-        lastLogin: new Intl.DateTimeFormat('id-ID', {
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        }).format(new Date()) + ' WIB',
+        lastLogin: nowLabel,
       };
+      setIsFirestoreAdmin(true);
+      try {
+        await ensureSuperAdminFirestoreProfile(superProfile);
+      } catch {
+        // Super Admin email rule already grants full Firestore read/write access
+      }
+      return superProfile;
     }
 
     const adminSnap = await getDoc(doc(db, 'admins', user.uid));
     if (!adminSnap.exists() || adminSnap.data()?.active !== true) {
       await signOut(auth);
       throw new Error(
-        `Akun Google (${user.email}) belum terdaftar sebagai administrator aktif di Firestore.`
+        `Akun Google (${user.email}) belum terdaftar sebagai administrator aktif di Firestore. Gunakan ${BOOTSTRAP_SUPER_ADMIN_EMAIL} atau daftarkan akun ini terlebih dahulu.`
       );
     }
 
@@ -146,13 +162,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       permissions: Array.isArray(data.permissions)
         ? data.permissions
         : DEFAULT_ROLE_PERMISSIONS['Admin Humas & Redaksi'],
-      lastLogin: new Intl.DateTimeFormat('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }).format(new Date()) + ' WIB',
+      lastLogin: nowLabel,
     };
   };
 

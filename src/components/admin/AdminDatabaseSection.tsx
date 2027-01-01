@@ -577,7 +577,7 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
       {!isFirestoreAdmin && (
         <div className="p-4 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <strong>Mode Baca Publik Aktif</strong> — Anda masuk tanpa sesi Firebase Google Auth{firebaseUser?.email ? ` (${firebaseUser.email})` : ''}. Hubungkan akun Google Admin terverifikasi untuk membaca &amp; menyimpan perubahan langsung ke Cloud Firestore.
+            <strong>Mode Baca Publik Aktif</strong> — Anda masuk tanpa sesi Firebase Google Auth{firebaseUser?.email ? ` (${firebaseUser.email})` : ''}. Hubungkan <strong>junimistikos@gmail.com</strong> untuk mengaktifkan akses baca &amp; tulis penuh ke Cloud Firestore.
           </div>
           <button
             type="button"
@@ -586,7 +586,7 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
             className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black whitespace-nowrap flex items-center gap-1.5 self-start sm:self-auto"
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Tautkan Google Admin</span>
+            <span>Tautkan junimistikos@gmail.com</span>
           </button>
         </div>
       )}

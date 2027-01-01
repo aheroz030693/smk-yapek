@@ -196,9 +196,38 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   isDarkMode,
   onOpenPhpDownload
 }) => {
-  const { firestoreConnected, isFirestoreAdmin, syncStatus, syncDetail, lastSyncAt } = useFirebase();
+  const {
+    firestoreConnected,
+    isFirestoreAdmin,
+    firebaseUser,
+    syncStatus,
+    syncDetail,
+    lastSyncAt,
+    signInWithGoogleAdmin,
+  } = useFirebase();
   // Active Tab in Admin
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('traffic');
+  const [isLinkingHeaderGoogle, setIsLinkingHeaderGoogle] = useState(false);
+  const [headerLinkError, setHeaderLinkError] = useState<string | null>(null);
+
+  const handleHeaderLinkGoogle = async () => {
+    setHeaderLinkError(null);
+    setIsLinkingHeaderGoogle(true);
+    try {
+      const linked = await signInWithGoogleAdmin();
+      onLoginSuccess(linked);
+      if (onRefreshFromFirestore) {
+        void onRefreshFromFirestore();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menghubungkan Google Admin.';
+      if (!msg.toLowerCase().includes('popup-closed')) {
+        setHeaderLinkError(msg);
+      }
+    } finally {
+      setIsLinkingHeaderGoogle(false);
+    }
+  };
 
   // RBAC permission checker for current admin
   const userHasAccess = (tab: AdminTab): boolean => {
@@ -660,35 +689,53 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
                   v2.6 Terpadu
                 </span>
-                <span
-                  title={syncDetail || (isFirestoreAdmin ? 'Terhubung penuh ke Firebase Firestore' : 'Koneksi Firestore aktif (login Google untuk menulis)')}
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
-                    syncStatus === 'error'
-                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                      : syncStatus === 'syncing'
-                        ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
-                        : firestoreConnected && isFirestoreAdmin
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                  }`}
-                >
-                  <Database className="w-2.5 h-2.5" />
-                  <span>
-                    {syncStatus === 'error'
-                      ? 'Error Sinkron Firestore'
-                      : syncStatus === 'syncing'
-                        ? 'Menyinkronkan...'
-                        : firestoreConnected && isFirestoreAdmin
-                          ? `Firestore Live${lastSyncAt ? ` • ${lastSyncAt}` : ''}`
-                          : firestoreConnected
-                            ? 'Firestore Read-Only (Tautkan Google)'
-                            : 'Firestore Offline'}
+                {firestoreConnected && isFirestoreAdmin ? (
+                  <span
+                    title={syncDetail || `Terhubung penuh sebagai ${firebaseUser?.email || 'Google Admin'}`}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                      syncStatus === 'error'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                        : syncStatus === 'syncing'
+                          ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
+                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                    }`}
+                  >
+                    <Database className="w-2.5 h-2.5" />
+                    <span>
+                      {syncStatus === 'error'
+                        ? 'Error Sinkron Firestore'
+                        : syncStatus === 'syncing'
+                          ? 'Menyinkronkan...'
+                          : `Firestore Live (${firebaseUser?.email || 'Admin'})${lastSyncAt ? ` • ${lastSyncAt}` : ''}`}
+                    </span>
                   </span>
-                </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isLinkingHeaderGoogle}
+                    onClick={() => void handleHeaderLinkGoogle()}
+                    className="px-2.5 py-0.5 rounded-full text-[10px] font-black inline-flex items-center gap-1 bg-amber-400 hover:bg-amber-300 text-slate-950 transition disabled:opacity-60"
+                    title="Klik untuk menghubungkan Google Admin junimistikos@gmail.com agar baca/tulis Firestore aktif"
+                  >
+                    <Database className="w-2.5 h-2.5" />
+                    <span>
+                      {isLinkingHeaderGoogle
+                        ? 'Menghubungkan Google...'
+                        : firestoreConnected
+                          ? 'Tautkan Google Admin (junimistikos@gmail.com)'
+                          : 'Firestore Offline — Coba Tautkan Google'}
+                    </span>
+                  </button>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Pusat Kendali Profil, Sambutan Kepala Sekolah, Testimoni & Trafik Web
               </p>
+              {headerLinkError && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold mt-1">
+                  {headerLinkError}
+                </p>
+              )}
             </div>
           </div>
 

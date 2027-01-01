@@ -375,7 +375,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                     ) : (
                       <>
                         <ShieldCheck className="w-4 h-4 text-amber-400" />
-                        <span>Masuk dengan Akun Google</span>
+                        <span>Hubungkan Google Admin ({BOOTSTRAP_SUPER_ADMIN_EMAIL})</span>
                       </>
                     )}
                   </button>

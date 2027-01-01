@@ -8,11 +8,37 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'junimistikos@gmail.com';
+
+googleProvider.setCustomParameters({
+  prompt: 'select_account',
+  login_hint: BOOTSTRAP_SUPER_ADMIN_EMAIL,
+});
+
+export function formatFirebaseAuthError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+
+  if (code === 'auth/popup-blocked' || raw.includes('auth/popup-blocked')) {
+    return 'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu klik tombol Google Admin lagi.';
+  }
+  if (code === 'auth/unauthorized-domain' || raw.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'domain aplikasi';
+    return `Domain "${host}" belum terdaftar di Authorized Domains Firebase Auth (proyek ${FIREBASE_PROJECT_ID}). Tambahkan domain tersebut di Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/operation-not-allowed' || raw.includes('auth/operation-not-allowed')) {
+    return `Metode login Google belum diaktifkan pada proyek Firebase ${FIREBASE_PROJECT_ID}. Aktifkan Google Sign-In di Firebase Console → Authentication → Sign-in method.`;
+  }
+  if (code === 'auth/network-request-failed' || raw.includes('auth/network-request-failed')) {
+    return 'Koneksi jaringan ke server Firebase Auth terputus. Periksa koneksi internet Anda lalu coba lagi.';
+  }
+  return raw || 'Gagal menghubungkan akun Google Admin.';
+}
 
 export enum OperationType {
   CREATE = 'create',
