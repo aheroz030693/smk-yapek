@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { ActivityGalleryItem, ActivityType } from '../../types';
 import { INITIAL_ACTIVITY_GALLERY } from '../../data/schoolData';
+import { safeImageSrc } from '../../utils/security';
 import { 
   Camera, 
   Plus, 
@@ -426,7 +427,10 @@ export const AdminGallerySection: React.FC<AdminGallerySectionProps> = ({
                   {/* Photo Thumbnail */}
                   <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                     <img
-                      src={item.image}
+                      src={safeImageSrc(
+                        item.image,
+                        'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=800&q=80'
+                      )}
                       alt={item.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       onError={(e) => {
@@ -547,7 +551,10 @@ export const AdminGallerySection: React.FC<AdminGallerySectionProps> = ({
                         className="w-14 h-11 rounded-xl overflow-hidden cursor-pointer relative group flex-shrink-0 bg-slate-100"
                       >
                         <img
-                          src={item.image}
+                          src={safeImageSrc(
+                            item.image,
+                            'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=300&q=80'
+                          )}
                           alt={item.title}
                           className="w-full h-full object-cover"
                         />
@@ -894,7 +901,10 @@ export const AdminGallerySection: React.FC<AdminGallerySectionProps> = ({
 
             <div className="aspect-[16/10] w-full bg-black">
               <img
-                src={previewModalItem.image}
+                src={safeImageSrc(
+                  previewModalItem.image,
+                  'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80'
+                )}
                 alt={previewModalItem.title}
                 className="w-full h-full object-contain"
               />

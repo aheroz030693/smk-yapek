@@ -668,11 +668,13 @@ export const PhpSourceDownloadModal: React.FC<PhpSourceDownloadModalProps> = ({
                       backgroundColor: '#0f172a',
                     }}
                   >
-                    <img
-                      src={selectedAsset.previewUrl}
-                      alt={selectedAsset.description}
-                      className="max-h-64 max-w-full object-contain rounded-lg"
-                    />
+                    {selectedAsset.previewUrl && (
+                      <img
+                        src={selectedAsset.previewUrl}
+                        alt={selectedAsset.description}
+                        className="max-h-64 max-w-full object-contain rounded-lg"
+                      />
+                    )}
                   </div>
 
                   <div className="w-full max-w-xl grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs bg-slate-900 border border-slate-800 rounded-2xl p-4">

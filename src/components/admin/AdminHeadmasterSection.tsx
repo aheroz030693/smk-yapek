@@ -21,6 +21,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import { INITIAL_HEADMASTER_PROFILE } from '../../data/schoolData';
+import { safeImageSrc } from '../../utils/security';
 
 interface AdminHeadmasterSectionProps {
   headmaster: HeadmasterProfile;
@@ -541,7 +542,10 @@ export const AdminHeadmasterSection: React.FC<AdminHeadmasterSectionProps> = ({
               <div className="relative">
                 <div className="w-32 h-32 rounded-2xl overflow-hidden border-4 border-amber-500 shadow-md">
                   <img
-                    src={formData.avatar}
+                    src={safeImageSrc(
+                      formData.avatar,
+                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80'
+                    )}
                     alt={formData.name}
                     className="w-full h-full object-cover"
                     onError={(e) => {

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ActivityGalleryItem, ActivityType } from '../types';
+import { safeImageSrc } from '../utils/security';
 import { 
   Camera, 
   Search, 
@@ -230,7 +231,10 @@ export const ActivityGallerySection: React.FC<ActivityGallerySectionProps> = ({
                 {/* Image Container with Fixed Ratio */}
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
                   <img
-                    src={item.image}
+                    src={safeImageSrc(
+                      item.image,
+                      'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=800&q=80'
+                    )}
                     alt={item.title}
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -332,7 +336,10 @@ export const ActivityGallerySection: React.FC<ActivityGallerySectionProps> = ({
             {/* Left/Main: Full Image with Controls */}
             <div className="relative lg:w-2/3 bg-black flex items-center justify-center min-h-[300px] max-h-[55vh] lg:max-h-[85vh] overflow-hidden group">
               <img
-                src={activePhoto.image}
+                src={safeImageSrc(
+                  activePhoto.image,
+                  'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80'
+                )}
                 alt={activePhoto.title}
                 className="max-w-full max-h-full object-contain"
               />

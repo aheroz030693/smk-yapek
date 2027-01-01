@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MAJORS } from '../../data/schoolData';
 import { Major, ScreenTab } from '../../types';
+import { safeImageSrc } from '../../utils/security';
 import { 
   CheckCircle2, 
   Briefcase, 
@@ -70,7 +71,7 @@ export const MajorsScreen: React.FC<MajorsScreenProps> = ({ onSelectTab, isDarkM
         {/* Banner Section */}
         <div className="relative h-64 sm:h-80 overflow-hidden">
           <img
-            src={activeMajor.image}
+            src={safeImageSrc(activeMajor.image)}
             alt={activeMajor.name}
             className="w-full h-full object-cover"
           />

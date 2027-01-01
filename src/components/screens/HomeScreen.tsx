@@ -6,6 +6,7 @@ import { InstagramFeedSection } from '../InstagramFeedSection';
 import { ActivityGallerySection } from '../ActivityGallerySection';
 import { HeaderHeadlineSlider } from '../HeaderHeadlineSlider';
 import { SchoolLogo } from '../SchoolLogo';
+import { safeImageSrc } from '../../utils/security';
 import { 
   ArrowRight, 
   Award, 
@@ -285,7 +286,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div className="relative mb-4">
                 <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-2xl overflow-hidden border-4 border-amber-500/80 shadow-md">
                   <img
-                    src={activeHeadmaster.avatar}
+                    src={safeImageSrc(
+                      activeHeadmaster.avatar,
+                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=500&q=80'
+                    )}
                     alt={activeHeadmaster.name}
                     className="w-full h-full object-cover"
                     onError={(e) => {
@@ -363,7 +367,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {/* Image Banner with Badge */}
                 <div className="relative h-48 overflow-hidden">
                   <img
-                    src={major.image}
+                    src={safeImageSrc(major.image)}
                     alt={major.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
@@ -508,7 +512,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <div>
                 <div className="relative h-44 overflow-hidden bg-slate-100 dark:bg-slate-800">
                   <img
-                    src={item.image}
+                    src={safeImageSrc(
+                      item.image,
+                      'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=800&q=80'
+                    )}
                     alt={item.title}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     referrerPolicy="no-referrer"

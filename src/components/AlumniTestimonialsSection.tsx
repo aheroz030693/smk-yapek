@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ALUMNI_TESTIMONIALS } from '../data/schoolData';
 import { AlumniTestimonial } from '../types';
+import { safeImageSrc } from '../utils/security';
 import { 
   GraduationCap, 
   Briefcase, 
@@ -375,7 +376,10 @@ export const AlumniTestimonialsSection: React.FC<AlumniTestimonialsSectionProps>
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <img
-                        src={item.avatar}
+                        src={safeImageSrc(
+                          item.avatar,
+                          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80'
+                        )}
                         alt={item.name}
                         className="w-12 h-12 rounded-full object-cover border-2 border-amber-400/80 shadow-sm"
                         referrerPolicy="no-referrer"

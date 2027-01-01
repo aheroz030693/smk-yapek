@@ -29,6 +29,7 @@ import { AdminSecuritySection } from '../admin/AdminSecuritySection';
 import { AdminUsersSection } from '../admin/AdminUsersSection';
 import { DEFAULT_ROLE_PERMISSIONS, ADMIN_USERS } from '../../data/schoolData';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { safeImageSrc } from '../../utils/security';
 import { 
   ShieldCheck, 
   ShieldAlert,
@@ -744,7 +745,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             {/* User Pill */}
             <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
               <img
-                src={adminUser.avatar}
+                src={safeImageSrc(adminUser.avatar)}
                 alt={adminUser.name}
                 className="w-7 h-7 rounded-xl object-cover border border-amber-400"
               />
@@ -1031,7 +1032,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             <img
-                              src={item.image}
+                              src={safeImageSrc(
+                                item.image,
+                                'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=300&q=80'
+                              )}
                               alt={item.title}
                               className="w-12 h-12 rounded-xl object-cover border border-slate-200 dark:border-slate-700 flex-shrink-0"
                             />
@@ -1812,7 +1816,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
                         >
                           <div className="relative aspect-video rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-800">
                             <img
-                              src={img.url}
+                              src={safeImageSrc(img.url)}
                               alt={img.caption || 'Foto Dokumentasi'}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"

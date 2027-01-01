@@ -1,15 +1,40 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import defaultFirebaseConfig from '../firebase-applet-config.json';
+
+const readEnv = (value: string | undefined, fallback: string): string => {
+  const trimmed = typeof value === 'string' ? value.trim() : '';
+  return trimmed.length > 0 ? trimmed : fallback;
+};
+
+const firebaseConfig = {
+  apiKey: readEnv(import.meta.env.VITE_FIREBASE_API_KEY, defaultFirebaseConfig.apiKey),
+  authDomain: readEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, defaultFirebaseConfig.authDomain),
+  projectId: readEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID, defaultFirebaseConfig.projectId),
+  storageBucket: readEnv(
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    defaultFirebaseConfig.storageBucket
+  ),
+  messagingSenderId: readEnv(
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    defaultFirebaseConfig.messagingSenderId
+  ),
+  appId: readEnv(import.meta.env.VITE_FIREBASE_APP_ID, defaultFirebaseConfig.appId),
+};
+
+const firestoreDatabaseId = readEnv(
+  import.meta.env.VITE_FIREBASE_DATABASE_ID,
+  defaultFirebaseConfig.firestoreDatabaseId
+);
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
-export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
+export const FIREBASE_DATABASE_ID = firestoreDatabaseId;
 export const BOOTSTRAP_SUPER_ADMIN_EMAIL = 'junimistikos@gmail.com';
 
 googleProvider.setCustomParameters({

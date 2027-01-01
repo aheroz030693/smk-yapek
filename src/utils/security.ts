@@ -38,7 +38,7 @@ export function safeHref(rawUrl: string | undefined, fallback = '#'): string {
 /**
  * Validasi URL sumber gambar (mengizinkan https/http, path relatif lokal, dan data:image aman tanpa SVG skrip).
  */
-export function safeImageSrc(rawUrl: string | undefined, fallback = '/logo-emblem.svg'): string {
+export function safeImageSrc(rawUrl: string | null | undefined, fallback = '/logo-emblem.svg'): string {
   if (!rawUrl) return fallback;
   const trimmed = rawUrl.trim();
   if (!trimmed) return fallback;

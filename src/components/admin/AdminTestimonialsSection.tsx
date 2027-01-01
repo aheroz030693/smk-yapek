@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlumniTestimonial } from '../../types';
+import { safeImageSrc } from '../../utils/security';
 import { 
   Star, 
   CheckCircle2, 
@@ -429,7 +430,10 @@ export const AdminTestimonialsSection: React.FC<AdminTestimonialsSectionProps> =
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <img
-                      src={item.avatar}
+                      src={safeImageSrc(
+                        item.avatar,
+                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80'
+                      )}
                       alt={item.name}
                       className="w-12 h-12 rounded-2xl object-cover border-2 border-amber-500"
                       onError={(e) => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { NewsItem } from '../types';
+import { safeImageSrc } from '../utils/security';
 import { 
   Sparkles, 
   ChevronLeft, 
@@ -146,7 +147,10 @@ export const HeaderHeadlineSlider: React.FC<HeaderHeadlineSliderProps> = ({
         <div className="lg:col-span-7 relative overflow-hidden bg-slate-950 min-h-[240px] sm:min-h-[320px] lg:min-h-full">
           <img
             key={currentItem.id}
-            src={currentItem.image}
+            src={safeImageSrc(
+              currentItem.image,
+              'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80'
+            )}
             alt={currentItem.title}
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover transform transition-transform duration-1000 ease-out hover:scale-105"
@@ -331,7 +335,10 @@ export const HeaderHeadlineSlider: React.FC<HeaderHeadlineSliderProps> = ({
                   }`}
                 >
                   <img
-                    src={item.image}
+                    src={safeImageSrc(
+                      item.image,
+                      'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=300&q=80'
+                    )}
                     alt={item.title}
                     referrerPolicy="no-referrer"
                     className="w-7 h-7 rounded-lg object-cover flex-shrink-0"

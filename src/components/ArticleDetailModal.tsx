@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NewsItem, NewsAttachment, NewsContentImage } from '../types';
+import { safeImageSrc } from '../utils/security';
 import { 
   X, 
   Calendar, 
@@ -186,7 +187,10 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
           {/* Featured Image */}
           <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 relative aspect-video sm:max-h-[380px] w-full shadow-md bg-slate-100 dark:bg-slate-800">
             <img
-              src={article.image}
+              src={safeImageSrc(
+                article.image,
+                'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=1000&q=80'
+              )}
               alt={article.title}
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"
@@ -239,7 +243,7 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   >
                     <div className="relative aspect-4/3 overflow-hidden bg-slate-100 dark:bg-slate-800">
                       <img
-                        src={img.url}
+                        src={safeImageSrc(img.url)}
                         alt={img.caption || 'Dokumentasi'}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -403,7 +407,10 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
                   <div className="space-y-2">
                     <div className="rounded-xl overflow-hidden aspect-video relative bg-slate-100 dark:bg-slate-800">
                       <img
-                        src={rel.image}
+                        src={safeImageSrc(
+                          rel.image,
+                          'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=600&q=80'
+                        )}
                         alt={rel.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         referrerPolicy="no-referrer"
@@ -453,7 +460,7 @@ export const ArticleDetailModal: React.FC<ArticleDetailModalProps> = ({
             </div>
             <div className="overflow-auto flex items-center justify-center p-2">
               <img
-                src={previewZoomImage.url}
+                src={safeImageSrc(previewZoomImage.url)}
                 alt={previewZoomImage.caption || 'Foto'}
                 referrerPolicy="no-referrer"
                 className="max-w-full max-h-[75vh] object-contain rounded-lg"
