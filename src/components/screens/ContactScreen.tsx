@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SCHOOL_INFO } from '../../data/schoolData';
+import { SchoolIdentity } from '../../types';
 import { 
   MapPin, 
   Phone, 
@@ -14,9 +15,11 @@ import {
 
 interface ContactScreenProps {
   isDarkMode: boolean;
+  schoolInfo?: SchoolIdentity;
 }
 
-export const ContactScreen: React.FC<ContactScreenProps> = ({ isDarkMode }) => {
+export const ContactScreen: React.FC<ContactScreenProps> = ({ isDarkMode, schoolInfo }) => {
+  const activeInfo = schoolInfo || SCHOOL_INFO;
   const [formSent, setFormSent] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
@@ -72,7 +75,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ isDarkMode }) => {
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-900 dark:text-white">Alamat Kampus</h4>
-                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{SCHOOL_INFO.address}</p>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{activeInfo.address}</p>
                 </div>
               </div>
 
@@ -82,8 +85,8 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ isDarkMode }) => {
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-900 dark:text-white">Telepon & Fax</h4>
-                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{SCHOOL_INFO.phone} / {SCHOOL_INFO.altPhone}</p>
-                  <p className="text-slate-400 text-xs mt-0.5">WhatsApp PPDB: +62 812-2678-9020</p>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{activeInfo.phone} / {activeInfo.altPhone}</p>
+                  <p className="text-slate-400 text-xs mt-0.5">WhatsApp PPDB: {activeInfo.whatsapp}</p>
                 </div>
               </div>
 
@@ -93,7 +96,7 @@ export const ContactScreen: React.FC<ContactScreenProps> = ({ isDarkMode }) => {
                 </div>
                 <div>
                   <h4 className="font-bold text-slate-900 dark:text-white">Email Resmi</h4>
-                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{SCHOOL_INFO.email}</p>
+                  <p className="text-slate-600 dark:text-slate-400 mt-0.5">{activeInfo.email}</p>
                 </div>
               </div>
 

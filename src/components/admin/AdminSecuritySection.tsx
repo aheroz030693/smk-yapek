@@ -18,6 +18,8 @@ import {
   evaluatePasswordStrength,
   safeHref,
 } from '../../utils/security';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { saveSecurityChecklistToFirestore } from '../../services/firebaseService';
 
 interface SecurityStatusResponse {
   status: string;
@@ -50,13 +52,14 @@ const DEFAULT_CHECKLIST = [
   { id: 'change_admin_pass', label: 'Ubah kata sandi akun admin di database menggunakan password_hash()', done: false },
   { id: 'enable_https', label: 'Aktifkan sertifikat SSL / HTTPS di domain sekolah', done: false },
   { id: 'prod_env', label: 'Pastikan mode APP_ENV=production agar pesan error internal tidak tampil ke publik', done: false },
-  { id: 'review_log', label: 'Periksa berkas storage/security.log dan backup MySQL secara berkala', done: false },
+  { id: 'review_log', label: 'Tinjau aturan keamanan firestore.rules dan lakukan backup berkala database sekolah', done: false },
 ];
 
 export const AdminSecuritySection: React.FC<AdminSecuritySectionProps> = ({
   isDarkMode,
   onOpenPhpDownload,
 }) => {
+  const { isFirestoreAdmin } = useFirebase();
   const [serverStatus, setServerStatus] = useState<SecurityStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
 
@@ -102,6 +105,9 @@ export const AdminSecuritySection: React.FC<AdminSecuritySectionProps> = ({
         localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(updated));
       } catch {
         // ignore
+      }
+      if (isFirestoreAdmin) {
+        void saveSecurityChecklistToFirestore(updated).catch(() => {});
       }
       return updated;
     });
@@ -155,7 +161,7 @@ export const AdminSecuritySection: React.FC<AdminSecuritySectionProps> = ({
           </div>
           <h2 className="text-xl sm:text-2xl font-black">Perlindungan dari Serangan Siber</h2>
           <p className="text-xs sm:text-sm text-blue-100 max-w-2xl">
-            Ringkasan lapisan pengamanan yang aktif pada server portal, panel admin, formulir PPDB, unggahan media, serta paket sumber PHP &amp; MySQL.
+            Ringkasan lapisan pengamanan yang aktif pada server portal, Firebase Cloud Firestore, panel admin, formulir PPDB, unggahan media, serta arsip paket PHP.
           </p>
         </div>
 

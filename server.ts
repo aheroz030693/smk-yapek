@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 import fs from "fs";
+import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 
 const ai = new GoogleGenAI({
@@ -124,8 +125,170 @@ async function startServer() {
       status: "ok",
       time: new Date().toISOString(),
       appName: "SMK YAPEK Gombong Portal",
-      version: "2026.1",
+      database: "firebase-firestore",
+      version: "2026.2",
     });
+  });
+
+  // ==========================================
+  // SERVER-SIDE SUPER ADMIN PASSCODE AUTH (scrypt + HMAC Bearer Token)
+  // Never hardcodes passwords in source code; reads SUPER_ADMIN_PASSWORD from env
+  // or accepts one-time first-run claim when env is unset.
+  // ==========================================
+  const adminAuthLimiter = createRateLimiter(10, 60_000);
+  const SESSION_SIGNING_KEY =
+    process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.length >= 16
+      ? process.env.ADMIN_SESSION_SECRET
+      : crypto.randomBytes(32).toString("hex");
+
+  // In-memory claimed fallback hash (locked after first claim; env var always overrides)
+  let claimedSuperAdminHash: { salt: string; hashHex: string } | null = null;
+
+  const hashPasscodeScrypt = (plain: string, saltHex?: string) => {
+    const salt = saltHex || crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(plain, salt, 64);
+    return { salt, hashHex: derived.toString("hex") };
+  };
+
+  const verifyPasscodeConstantTime = (plain: string, expectedSalt: string, expectedHashHex: string): boolean => {
+    const derived = crypto.scryptSync(plain, expectedSalt, 64);
+    const expected = Buffer.from(expectedHashHex, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  };
+
+  const signAdminBearerToken = (email: string): string => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        sub: "super-admin-passcode",
+        email,
+        role: "Super Admin CMS",
+        exp: Date.now() + 2 * 60 * 60 * 1000, // 2 hours
+      })
+    ).toString("base64url");
+    const sig = crypto
+      .createHmac("sha256", SESSION_SIGNING_KEY)
+      .update(payload)
+      .digest("base64url");
+    return `${payload}.${sig}`;
+  };
+
+  const verifyAdminBearerToken = (token: string): { email: string; role: string } | null => {
+    const parts = token.split(".");
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    const expectedSig = crypto
+      .createHmac("sha256", SESSION_SIGNING_KEY)
+      .update(payloadB64)
+      .digest("base64url");
+    const sigBuf = Buffer.from(sigB64);
+    const expectedBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+      if (!parsed || typeof parsed.exp !== "number" || Date.now() > parsed.exp) return null;
+      return { email: String(parsed.email || ""), role: String(parsed.role || "Super Admin CMS") };
+    } catch {
+      return null;
+    }
+  };
+
+  app.get("/api/admin/auth/status", (req, res) => {
+    const envConfigured = Boolean(process.env.SUPER_ADMIN_PASSWORD && process.env.SUPER_ADMIN_PASSWORD.length >= 6);
+    if (envConfigured) {
+      return res.json({ configured: true, source: "env" });
+    }
+    if (claimedSuperAdminHash) {
+      return res.json({ configured: true, source: "claimed" });
+    }
+    return res.json({ configured: false, source: "unset" });
+  });
+
+  app.post("/api/admin/auth/claim", adminAuthLimiter, (req, res) => {
+    const envConfigured = Boolean(process.env.SUPER_ADMIN_PASSWORD && process.env.SUPER_ADMIN_PASSWORD.length >= 6);
+    if (envConfigured || claimedSuperAdminHash) {
+      return res.status(409).json({
+        success: false,
+        error: "Sandi Super Admin sudah dikonfigurasi dan terkunci.",
+      });
+    }
+    const rawPassword = typeof req.body?.password === "string" ? req.body.password : "";
+    if (rawPassword.length < 8 || rawPassword.length > 128) {
+      return res.status(400).json({
+        success: false,
+        error: "Sandi Super Admin harus terdiri dari 8–128 karakter.",
+      });
+    }
+    claimedSuperAdminHash = hashPasscodeScrypt(rawPassword);
+    const token = signAdminBearerToken("junimistikos@gmail.com");
+    return res.json({
+      success: true,
+      token,
+      admin: {
+        id: "super-admin-server",
+        name: "Super Admin SMK YAPEK",
+        email: "junimistikos@gmail.com",
+        role: "Super Admin CMS",
+      },
+    });
+  });
+
+  app.post("/api/admin/auth/verify", adminAuthLimiter, (req, res) => {
+    const rawPassword = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!rawPassword || rawPassword.length > 128) {
+      return res.status(400).json({ success: false, error: "Masukkan sandi Super Admin." });
+    }
+
+    const envPass = process.env.SUPER_ADMIN_PASSWORD;
+    let valid = false;
+
+    if (envPass && envPass.length >= 6) {
+      const envHashed = hashPasscodeScrypt(envPass);
+      valid = verifyPasscodeConstantTime(rawPassword, envHashed.salt, envHashed.hashHex);
+    } else if (claimedSuperAdminHash) {
+      valid = verifyPasscodeConstantTime(
+        rawPassword,
+        claimedSuperAdminHash.salt,
+        claimedSuperAdminHash.hashHex
+      );
+    } else {
+      return res.status(428).json({
+        success: false,
+        needsSetup: true,
+        error: "Sandi Super Admin belum diatur. Lakukan pengaturan awal atau masuk dengan Google.",
+      });
+    }
+
+    if (!valid) {
+      return res.status(401).json({
+        success: false,
+        error: "Sandi Super Admin tidak sesuai.",
+      });
+    }
+
+    const token = signAdminBearerToken("junimistikos@gmail.com");
+    return res.json({
+      success: true,
+      token,
+      admin: {
+        id: "super-admin-server",
+        name: "Super Admin SMK YAPEK",
+        email: "junimistikos@gmail.com",
+        role: "Super Admin CMS",
+      },
+    });
+  });
+
+  app.get("/api/admin/auth/me", (req, res) => {
+    const authHeader = String(req.headers.authorization || "");
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const verified = token ? verifyAdminBearerToken(token) : null;
+    if (!verified) {
+      return res.status(401).json({ authenticated: false });
+    }
+    return res.json({ authenticated: true, admin: verified });
   });
 
   // AI Camera Attendance Verification (Server-Side Gemini Interactions API)

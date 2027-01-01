@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { INITIAL_APPLICANTS, MAJORS, SCHOOL_INFO } from '../../data/schoolData';
 import { PPDBApplicant } from '../../types';
 import { SchoolLogo } from '../SchoolLogo';
+import { submitPublicPPDB, lookupPPDBPublicStatus } from '../../services/firebaseService';
 import { 
   CheckCircle2, 
   FileText, 
@@ -22,9 +23,10 @@ import {
 
 interface PPDBScreenProps {
   isDarkMode: boolean;
+  onSubmitApplicant?: (applicant: PPDBApplicant) => Promise<void> | void;
 }
 
-export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
+export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode, onSubmitApplicant }) => {
   const [activeSubTab, setActiveSubTab] = useState<'form' | 'check' | 'guide'>('form');
   const [applicants, setApplicants] = useState<PPDBApplicant[]>(INITIAL_APPLICANTS);
   
@@ -47,29 +49,33 @@ export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
   });
 
   const [submittedApplicant, setSubmittedApplicant] = useState<PPDBApplicant | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
   const [searchResult, setSearchResult] = useState<PPDBApplicant | null | 'NOT_FOUND'>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.fullName || !formData.nisn || !formData.originSchool) {
-      alert('Mohon lengkapi data wajib (NISN, Nama Lengkap, dan Asal Sekolah).');
+    setFormError(null);
+    if (!formData.fullName.trim() || !formData.nisn.trim() || !formData.originSchool.trim()) {
+      setFormError('Mohon lengkapi data wajib (NISN, Nama Lengkap, dan Asal Sekolah).');
       return;
     }
 
     const newId = `YAGO-2026-${Math.floor(100 + Math.random() * 900)}`;
     const newApplicant: PPDBApplicant = {
       id: newId,
-      nisn: formData.nisn,
-      fullName: formData.fullName,
+      nisn: formData.nisn.trim(),
+      fullName: formData.fullName.trim(),
       gender: formData.gender,
-      birthPlace: formData.birthPlace || 'Kebumen',
+      birthPlace: formData.birthPlace.trim() || 'Kebumen',
       birthDate: formData.birthDate || '2010-01-01',
-      originSchool: formData.originSchool,
-      parentName: formData.parentName || 'Orang Tua / Wali',
-      parentPhone: formData.parentPhone || '-',
-      email: formData.email || '-',
-      address: formData.address || 'Kebumen',
+      originSchool: formData.originSchool.trim(),
+      parentName: formData.parentName.trim() || 'Orang Tua / Wali',
+      parentPhone: formData.parentPhone.trim() || '-',
+      email: formData.email.trim() || '-',
+      address: formData.address.trim() || 'Kebumen',
       firstMajor: formData.firstMajor,
       secondMajor: formData.secondMajor,
       track: formData.track,
@@ -78,14 +84,58 @@ export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
       registeredAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
     };
 
-    setApplicants([newApplicant, ...applicants]);
+    setIsSubmitting(true);
+    try {
+      await submitPublicPPDB(newApplicant);
+    } catch {
+      // Tetap tampilkan bukti pendaftaran lokal agar UX tidak terhenti jika offline
+    } finally {
+      setIsSubmitting(false);
+    }
+
+    setApplicants((prev) => [newApplicant, ...prev]);
+    if (onSubmitApplicant) {
+      void onSubmitApplicant(newApplicant);
+    }
     setSubmittedApplicant(newApplicant);
   };
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const query = searchQuery.trim().toLowerCase();
+    const rawQuery = searchQuery.trim();
+    const query = rawQuery.toLowerCase();
     if (!query) return;
+
+    setIsSearching(true);
+    try {
+      const remote = await lookupPPDBPublicStatus(rawQuery);
+      if (remote) {
+        setSearchResult({
+          id: remote.id,
+          nisn: remote.nisn,
+          fullName: remote.displayName,
+          gender: 'Laki-laki',
+          birthPlace: '-',
+          birthDate: '-',
+          originSchool: 'Terverifikasi Firestore',
+          parentName: '-',
+          parentPhone: '-',
+          email: '-',
+          address: '-',
+          firstMajor: remote.firstMajor,
+          secondMajor: '-',
+          track: remote.track,
+          avgReportScore: 0,
+          status: remote.status,
+          registeredAt: remote.registeredAt,
+        });
+        return;
+      }
+    } catch {
+      // fallback ke pencarian lokal
+    } finally {
+      setIsSearching(false);
+    }
 
     const found = applicants.find(
       (a) => a.nisn.toLowerCase() === query || a.id.toLowerCase() === query || a.fullName.toLowerCase().includes(query)
@@ -166,6 +216,12 @@ export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
+            {formError && (
+              <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
             {/* Section A: Identitas Siswa */}
             <div className="space-y-4">
               <h4 className="text-xs font-bold text-[#0F4374] dark:text-sky-400 uppercase tracking-wider">
@@ -340,10 +396,11 @@ export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
               <button
                 type="submit"
                 id="btn-submit-ppdb"
-                className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black text-sm shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 active:scale-95"
+                disabled={isSubmitting}
+                className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 disabled:opacity-60 text-slate-950 font-black text-sm shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 active:scale-95"
               >
                 <Send className="w-4 h-4" />
-                <span>Kirim Formulir Pendaftaran</span>
+                <span>{isSubmitting ? 'Menyimpan ke Database...' : 'Kirim Formulir Pendaftaran'}</span>
               </button>
             </div>
           </form>
@@ -455,10 +512,11 @@ export const PPDBScreen: React.FC<PPDBScreenProps> = ({ isDarkMode }) => {
             />
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl bg-[#0F4374] text-white font-bold text-sm hover:bg-blue-900 transition-colors flex items-center gap-2"
+              disabled={isSearching}
+              className="px-6 py-3 rounded-xl bg-[#0F4374] text-white font-bold text-sm hover:bg-blue-900 disabled:opacity-60 transition-colors flex items-center gap-2"
             >
               <Search className="w-4 h-4" />
-              <span>Cari</span>
+              <span>{isSearching ? 'Mencari...' : 'Cari'}</span>
             </button>
           </form>
 

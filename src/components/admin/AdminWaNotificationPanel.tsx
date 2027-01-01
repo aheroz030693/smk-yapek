@@ -38,6 +38,12 @@ import {
   exportBorderedPdf,
   printBorderedReport,
 } from '../../utils/reportExport';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import {
+  saveWaSettingsToFirestore,
+  saveWaLogsToFirestore,
+  FIRESTORE_SYNC_EVENT,
+} from '../../services/firebaseService';
 
 interface AdminWaNotificationPanelProps {
   students: StudentRosterItem[];
@@ -65,8 +71,10 @@ export const AdminWaNotificationPanel: React.FC<AdminWaNotificationPanelProps> =
   onBulkUpdateParentContacts,
   onNotice,
 }) => {
+  const { isFirestoreAdmin } = useFirebase();
   const [settings, setSettings] = useState<WaNotificationSettings>(() => loadWaSettings());
   const [logs, setLogs] = useState<WaNotificationLog[]>(() => loadWaLogs());
+  const prevLogsRef = useRef<WaNotificationLog[]>(logs);
   const [jakarta, setJakarta] = useState(() => getJakartaNow());
   const [gatewayStatus, setGatewayStatus] = useState<{
     gatewayConfigured: boolean;
@@ -90,7 +98,24 @@ export const AdminWaNotificationPanel: React.FC<AdminWaNotificationPanelProps> =
 
   useEffect(() => {
     saveWaLogs(logs);
-  }, [logs]);
+    const prev = prevLogsRef.current;
+    prevLogsRef.current = logs;
+    if (isFirestoreAdmin && prev !== logs && logs.length > 0) {
+      void saveWaLogsToFirestore(logs).catch(() => {});
+    }
+  }, [logs, isFirestoreAdmin]);
+
+  useEffect(() => {
+    const onFirestoreSync = () => {
+      const nextSettings = loadWaSettings();
+      const nextLogs = loadWaLogs();
+      prevLogsRef.current = nextLogs;
+      setSettings(nextSettings);
+      setLogs(nextLogs);
+    };
+    window.addEventListener(FIRESTORE_SYNC_EVENT, onFirestoreSync);
+    return () => window.removeEventListener(FIRESTORE_SYNC_EVENT, onFirestoreSync);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -269,6 +294,9 @@ export const AdminWaNotificationPanel: React.FC<AdminWaNotificationPanelProps> =
 
   const handleSaveSettings = () => {
     saveWaSettings(settings);
+    if (isFirestoreAdmin) {
+      void saveWaSettingsToFirestore(settings).catch(() => {});
+    }
     onNotice({
       type: 'success',
       text: `Pengaturan jadwal notifikasi WA otomatis (${settings.scheduleTime} WIB) berhasil disimpan.`,
@@ -702,7 +730,7 @@ export const AdminWaNotificationPanel: React.FC<AdminWaNotificationPanelProps> =
               <span>Riwayat Log Pengiriman WhatsApp ({logs.length})</span>
             </h4>
             <p className="text-[11px] text-slate-500">
-              Selaras dengan tabel MySQL <code>wa_notification_logs</code> / <code>sia_wa_log</code> (maksimal 1 log otomatis per siswa per hari).
+              Tersinkronisasi dengan koleksi Firestore <code>wa_logs</code> (maksimal 1 log otomatis per siswa per hari).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

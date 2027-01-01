@@ -36,6 +36,7 @@ import {
   exportBorderedExcel,
   exportBorderedPdf,
 } from '../../utils/reportExport';
+import { createAttendanceRecordInFirestore } from '../../services/firebaseService';
 
 export { computeMonthlyRecaps, formatMonthLabel };
 export type { AttendanceRecord, AttendanceStatus, MonthlyAttendanceRecap };
@@ -356,6 +357,7 @@ export const AICameraAttendancePanel: React.FC<AICameraAttendancePanelProps> = (
         b.attendanceDate.localeCompare(a.attendanceDate)
       );
     });
+    void createAttendanceRecordInFirestore(newRecord).catch(() => {});
 
     setSelectedMonth(month);
     setNotice({
@@ -399,6 +401,7 @@ export const AICameraAttendancePanel: React.FC<AICameraAttendancePanelProps> = (
         b.attendanceDate.localeCompare(a.attendanceDate)
       );
     });
+    void createAttendanceRecordInFirestore(newRecord).catch(() => {});
 
     setLeaveNote('');
     setSelectedMonth(month);

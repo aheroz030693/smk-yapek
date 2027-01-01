@@ -53,6 +53,13 @@ import {
 } from '../../utils/reportExport';
 import { AdminFaceDetectionPanel } from './AdminFaceDetectionPanel';
 import { AdminWaNotificationPanel } from './AdminWaNotificationPanel';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import {
+  syncStudentsToFirestore,
+  syncAttendanceToFirestore,
+  syncPromotionsToFirestore,
+  FIRESTORE_SYNC_EVENT,
+} from '../../services/firebaseService';
 
 interface AdminAttendanceSectionProps {
   schoolName?: string;
@@ -92,9 +99,13 @@ interface PromotionDraftRow {
 export const AdminAttendanceSection: React.FC<AdminAttendanceSectionProps> = ({
   schoolName = 'SMK YAPEK GOMBONG',
 }) => {
+  const { isFirestoreAdmin } = useFirebase();
   const [students, setStudents] = useState<StudentRosterItem[]>(() => loadStudentRoster());
   const [records, setRecords] = useState<AttendanceRecord[]>(() => loadAllAttendanceRecords());
   const [promotions, setPromotions] = useState<StudentPromotionLog[]>(() => loadPromotionHistory());
+  const prevStudentsRef = useRef<StudentRosterItem[]>(students);
+  const prevRecordsRef = useRef<AttendanceRecord[]>(records);
+  const prevPromotionsRef = useRef<StudentPromotionLog[]>(promotions);
 
   const [viewMode, setViewMode] = useState<'per_kelas' | 'per_siswa' | 'riwayat_naik' | 'ai_wajah' | 'wa_notif'>('per_kelas');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
@@ -132,15 +143,46 @@ export const AdminAttendanceSection: React.FC<AdminAttendanceSectionProps> = ({
 
   useEffect(() => {
     saveAllAttendanceRecords(records);
-  }, [records]);
+    const prev = prevRecordsRef.current;
+    prevRecordsRef.current = records;
+    if (isFirestoreAdmin && prev !== records) {
+      void syncAttendanceToFirestore(prev, records).catch(() => {});
+    }
+  }, [records, isFirestoreAdmin]);
 
   useEffect(() => {
     saveStudentRoster(students);
-  }, [students]);
+    const prev = prevStudentsRef.current;
+    prevStudentsRef.current = students;
+    if (isFirestoreAdmin && prev !== students) {
+      void syncStudentsToFirestore(prev, students).catch(() => {});
+    }
+  }, [students, isFirestoreAdmin]);
 
   useEffect(() => {
     savePromotionHistory(promotions);
-  }, [promotions]);
+    const prev = prevPromotionsRef.current;
+    prevPromotionsRef.current = promotions;
+    if (isFirestoreAdmin && prev !== promotions) {
+      void syncPromotionsToFirestore(prev, promotions).catch(() => {});
+    }
+  }, [promotions, isFirestoreAdmin]);
+
+  useEffect(() => {
+    const onFirestoreSync = () => {
+      const nextStudents = loadStudentRoster();
+      const nextRecords = loadAllAttendanceRecords();
+      const nextPromotions = loadPromotionHistory();
+      prevStudentsRef.current = nextStudents;
+      prevRecordsRef.current = nextRecords;
+      prevPromotionsRef.current = nextPromotions;
+      setStudents(nextStudents);
+      setRecords(nextRecords);
+      setPromotions(nextPromotions);
+    };
+    window.addEventListener(FIRESTORE_SYNC_EVENT, onFirestoreSync);
+    return () => window.removeEventListener(FIRESTORE_SYNC_EVENT, onFirestoreSync);
+  }, []);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>(records.map((r) => r.attendanceMonth || r.attendanceDate.slice(0, 7)));

@@ -1,16 +1,11 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { SchoolLogo } from '../SchoolLogo';
 import { AdminUser } from '../../types';
-import { ADMIN_USERS } from '../../data/schoolData';
+import { ADMIN_USERS, DEFAULT_ROLE_PERMISSIONS } from '../../data/schoolData';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import { BOOTSTRAP_SUPER_ADMIN_EMAIL } from '../../firebase';
+import { recordAuthAuditLogToFirestore } from '../../services/firebaseService';
 import {
-  MAX_LOGIN_ATTEMPTS,
-  getLoginLockStatus,
-  recordFailedLoginAttempt,
-  resetLoginAttempts,
-  generateSecureDigits,
-  generateSecurityCaptcha,
-  constantTimeEqual,
-  createAdminSessionToken,
   loadAdminAuthLogs,
   recordAdminAuthLog,
   AdminAuthLogEntry,
@@ -18,27 +13,21 @@ import {
 } from '../../utils/security';
 import {
   ShieldCheck,
-  ShieldAlert,
   Lock,
-  Mail,
   Eye,
   EyeOff,
   ArrowLeft,
   AlertCircle,
   CheckCircle2,
   KeyRound,
-  RefreshCw,
   Users,
-  Clock,
-  Fingerprint,
-  HelpCircle,
-  X,
   Search,
   History,
   UserCheck,
   UserX,
-  ArrowRight,
   Loader2,
+  Database,
+  Globe,
 } from 'lucide-react';
 
 interface AdminLoginScreenProps {
@@ -48,78 +37,47 @@ interface AdminLoginScreenProps {
   adminUsers?: AdminUser[];
 }
 
-const MAX_OTP_ATTEMPTS = 3;
-const OTP_TTL_SECONDS = 120;
-
 export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
   onLoginSuccess,
   onBackToHome,
   isDarkMode,
   adminUsers = ADMIN_USERS,
 }) => {
-  const [identifier, setIdentifier] = useState('');
+  const { signInWithGoogleAdmin, setServerAdminToken, firestoreConnected } = useFirebase();
+
+  const [authTab, setAuthTab] = useState<'google' | 'passcode'>('google');
+  const [passcodeStatus, setPasscodeStatus] = useState<'loading' | 'configured' | 'unset'>('loading');
+  const [passcodeSource, setPasscodeSource] = useState<'env' | 'claimed' | 'unset'>('unset');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [honeypot, setHoneypot] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [lockSeconds, setLockSeconds] = useState(0);
 
-  // Tantangan CAPTCHA keamanan
-  const [captcha, setCaptcha] = useState(() => generateSecurityCaptcha());
-  const [captchaInput, setCaptchaInput] = useState('');
-
-  // Tahap Verifikasi 2FA OTP nyata
-  const [stage, setStage] = useState<'credentials' | 'otp' | 'redirecting'>('credentials');
-  const [pendingUser, setPendingUser] = useState<AdminUser | null>(null);
-  const [expectedOtp, setExpectedOtp] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
-  const [otpSecondsLeft, setOtpSecondsLeft] = useState(OTP_TTL_SECONDS);
-  const [otpAttemptsLeft, setOtpAttemptsLeft] = useState(MAX_OTP_ATTEMPTS);
-  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Panel Daftar Akun Admin & Audit Log
   const [accountSearch, setAccountSearch] = useState('');
   const [sideTab, setSideTab] = useState<'accounts' | 'logs'>('accounts');
   const [authLogs, setAuthLogs] = useState<AdminAuthLogEntry[]>(() => loadAdminAuthLogs());
-  const [showForgotModal, setShowForgotModal] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/admin/auth/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) {
+          if (active) setPasscodeStatus('unset');
+          return;
+        }
+        setPasscodeSource(data.source || 'unset');
+        setPasscodeStatus(data.configured ? 'configured' : 'unset');
+      })
+      .catch(() => {
+        if (active) setPasscodeStatus('unset');
+      });
     return () => {
-      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      active = false;
     };
   }, []);
-
-  // Countdown lockout brute-force
-  useEffect(() => {
-    if (lockSeconds <= 0) return;
-    const t = setInterval(() => {
-      setLockSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [lockSeconds]);
-
-  // Countdown masa berlaku kode OTP
-  useEffect(() => {
-    if (stage !== 'otp' || otpSecondsLeft <= 0) return;
-    const t = setInterval(() => {
-      setOtpSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(t);
-  }, [stage, otpSecondsLeft]);
-
-  // Sinkron status kunci saat email/ID berubah
-  useEffect(() => {
-    const key = identifier.trim().toLowerCase();
-    if (!key) {
-      setLockSeconds(0);
-      return;
-    }
-    const status = getLoginLockStatus(key);
-    setLockSeconds(status.locked ? status.remainingSeconds : 0);
-  }, [identifier]);
 
   const filteredAccounts = useMemo(() => {
     const q = accountSearch.trim().toLowerCase();
@@ -138,275 +96,152 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
     [adminUsers]
   );
 
-  const refreshCaptcha = () => {
-    setCaptcha(generateSecurityCaptcha());
-    setCaptchaInput('');
+  const pushAudit = (email: string, event: AdminAuthLogEntry['event'], detail: string) => {
+    const updated = recordAdminAuthLog(email, event, detail);
+    setAuthLogs(updated);
+    if (updated[0]) {
+      void recordAuthAuditLogToFirestore(updated[0]);
+    }
   };
 
-  const issueNewOtp = (targetUser: AdminUser) => {
-    const code = generateSecureDigits(6);
-    setPendingUser(targetUser);
-    setExpectedOtp(code);
-    setOtpDigits(['', '', '', '', '', '']);
-    setOtpSecondsLeft(OTP_TTL_SECONDS);
-    setOtpAttemptsLeft(MAX_OTP_ATTEMPTS);
+  const handleGoogleSignIn = async () => {
     setErrorMsg(null);
-    setInfoMsg(`Kode OTP 6 digit baru telah dibuat untuk ${targetUser.email}.`);
-    setStage('otp');
-    setTimeout(() => otpRefs.current[0]?.focus(), 80);
+    setInfoMsg(null);
+    setIsLoading(true);
+    try {
+      const admin = await signInWithGoogleAdmin();
+      pushAudit(admin.email, 'LOGIN_SUCCESS', 'Login berhasil melalui Firebase Google Sign-In.');
+      setInfoMsg(`Berhasil masuk sebagai ${admin.name} (${admin.role}).`);
+      onLoginSuccess(admin);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
+      if (!msg.toLowerCase().includes('popup-closed')) {
+        pushAudit('google-oauth', 'LOGIN_FAILED', msg.slice(0, 180));
+        setErrorMsg(msg);
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
 
-  const handleSelectAccountEmail = (user: AdminUser) => {
-    setIdentifier(user.email);
-    setPassword(''); // Demi keamanan, kata sandi tidak pernah diisi otomatis
-    setErrorMsg(null);
-    setInfoMsg(
-      user.status === 'inactive'
-        ? `Akun ${user.name} sedang Nonaktif dan tidak dapat digunakan untuk login.`
-        : `Email ${user.email} dipilih. Masukkan kata sandi dan jawaban verifikasi keamanan.`
-    );
-  };
-
-  const handleCredentialsSubmit = (e: React.FormEvent) => {
+  const handlePasscodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setInfoMsg(null);
 
-    // Proteksi honeypot anti-bot
-    if (honeypot.trim() !== '') {
-      setErrorMsg('Permintaan login tidak valid.');
+    if (passcodeStatus === 'unset') {
+      if (password.length < 8) {
+        setErrorMsg('Sandi Super Admin minimal harus 8 karakter.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Konfirmasi sandi tidak cocok.');
+        return;
+      }
+      setIsLoading(true);
+      try {
+        const res = await fetch('/api/admin/auth/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          setErrorMsg(data?.error || 'Gagal menyimpan sandi Super Admin.');
+          return;
+        }
+        setServerAdminToken(data.token || null);
+        setPasscodeStatus('configured');
+        setPasscodeSource('claimed');
+        setPassword('');
+        setConfirmPassword('');
+        pushAudit(
+          BOOTSTRAP_SUPER_ADMIN_EMAIL,
+          'LOGIN_SUCCESS',
+          'Pengaturan awal sandi Super Admin server-side berhasil.'
+        );
+        onLoginSuccess({
+          id: 'super-admin-server',
+          name: 'Super Admin SMK YAPEK',
+          email: BOOTSTRAP_SUPER_ADMIN_EMAIL,
+          role: 'Super Admin CMS',
+          avatar: '/logo-emblem.svg',
+          department: 'Unit Sistem Informasi & IT Center',
+          status: 'active',
+          permissions: DEFAULT_ROLE_PERMISSIONS['Super Admin CMS'],
+          lastLogin: new Intl.DateTimeFormat('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          }).format(new Date()) + ' WIB',
+        });
+      } catch {
+        setErrorMsg('Tidak dapat menghubungi server autentikasi.');
+      } finally {
+        setIsLoading(false);
+      }
       return;
     }
 
-    const normalizedKey = identifier.trim().toLowerCase();
-    if (!normalizedKey || !password) {
-      setErrorMsg('Email / ID admin dan kata sandi wajib diisi.');
-      return;
-    }
-
-    // Periksa penguncian sementara (anti brute-force)
-    const lockStatus = getLoginLockStatus(normalizedKey);
-    if (lockStatus.locked) {
-      setLockSeconds(lockStatus.remainingSeconds);
-      setErrorMsg(
-        `Akun dikunci sementara selama ${lockStatus.remainingSeconds} detik karena terlalu banyak percobaan gagal.`
-      );
-      return;
-    }
-
-    // Validasi jawaban CAPTCHA keamanan
-    if (captchaInput.trim() !== captcha.answer) {
-      refreshCaptcha();
-      setErrorMsg('Jawaban verifikasi keamanan (CAPTCHA) tidak sesuai. Silakan coba lagi.');
+    if (!password) {
+      setErrorMsg('Masukkan sandi Super Admin.');
       return;
     }
 
     setIsLoading(true);
-
-    setTimeout(() => {
-      const matchedUser = adminUsers.find(
-        (u) =>
-          u.email.trim().toLowerCase() === normalizedKey ||
-          u.id.trim().toLowerCase() === normalizedKey
-      );
-
-      // Verifikasi terhadap kata sandi yang tersimpan pada daftar akun admin (tanpa fallback sandi lemah)
-      const storedPassword = matchedUser?.password ?? '';
-      const passwordValid =
-        Boolean(matchedUser) &&
-        storedPassword.length > 0 &&
-        constantTimeEqual(password, storedPassword);
-
-      if (!matchedUser || !passwordValid) {
-        setIsLoading(false);
-        refreshCaptcha();
-        const fail = recordFailedLoginAttempt(normalizedKey);
-        if (fail.locked) {
-          setLockSeconds(fail.remainingSeconds);
-          setAuthLogs(
-            recordAdminAuthLog(
-              normalizedKey,
-              'LOCKOUT',
-              `Kunci otomatis ${fail.remainingSeconds} dtk setelah ${MAX_LOGIN_ATTEMPTS}x gagal.`
-            )
-          );
-          setErrorMsg(
-            `Terlalu banyak percobaan gagal (${MAX_LOGIN_ATTEMPTS}x). Login dikunci selama ${fail.remainingSeconds} detik.`
-          );
-        } else {
-          setAuthLogs(
-            recordAdminAuthLog(
-              normalizedKey,
-              'LOGIN_FAILED',
-              `Kredensial tidak cocok. Sisa percobaan: ${fail.remainingAttempts}x.`
-            )
-          );
-          setErrorMsg(
-            `Email/ID atau kata sandi tidak sesuai. Sisa percobaan sebelum kunci sementara: ${fail.remainingAttempts}x.`
-          );
-        }
+    try {
+      const res = await fetch('/api/admin/auth/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (data?.needsSetup) {
+        setPasscodeStatus('unset');
+        setErrorMsg(data.error);
+        return;
+      }
+      if (!res.ok || !data?.success) {
+        pushAudit(
+          BOOTSTRAP_SUPER_ADMIN_EMAIL,
+          'LOGIN_FAILED',
+          data?.error || 'Sandi Super Admin tidak cocok.'
+        );
+        setErrorMsg(data?.error || 'Sandi Super Admin tidak sesuai.');
         return;
       }
 
-      if (matchedUser.status === 'inactive') {
-        setIsLoading(false);
-        refreshCaptcha();
-        setAuthLogs(
-          recordAdminAuthLog(
-            matchedUser.email,
-            'INACTIVE_BLOCKED',
-            'Percobaan login ditolak karena akun berstatus Nonaktif.'
-          )
-        );
-        setErrorMsg(
-          `Akun "${matchedUser.name}" sedang berstatus Nonaktif. Hubungi Super Admin CMS untuk mengaktifkan kembali.`
-        );
-        return;
-      }
-
-      // Lulus tahap 1 -> lanjut ke verifikasi OTP 2FA wajib
-      resetLoginAttempts(normalizedKey);
-      setLockSeconds(0);
+      setServerAdminToken(data.token || null);
       setPassword('');
-      setIsLoading(false);
-      issueNewOtp(matchedUser);
-    }, 320);
-  };
-
-  const handleOtpDigitChange = (index: number, raw: string) => {
-    const clean = raw.replace(/\D/g, '');
-    if (!clean) {
-      setOtpDigits((prev) => {
-        const next = [...prev];
-        next[index] = '';
-        return next;
-      });
-      return;
-    }
-
-    if (clean.length > 1) {
-      // Dukungan paste kode 6 digit sekaligus
-      const sliced = clean.slice(0, 6).split('');
-      setOtpDigits((prev) => {
-        const next = [...prev];
-        sliced.forEach((d, i) => {
-          if (i < 6) next[i] = d;
-        });
-        return next;
-      });
-      const focusIdx = Math.min(sliced.length, 5);
-      otpRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    setOtpDigits((prev) => {
-      const next = [...prev];
-      next[index] = clean;
-      return next;
-    });
-    if (index < 5) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleVerifyOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pendingUser) return;
-    setErrorMsg(null);
-    setInfoMsg(null);
-
-    if (otpSecondsLeft <= 0) {
-      setErrorMsg('Kode OTP telah kedaluwarsa. Klik "Kirim Ulang Kode" untuk membuat kode baru.');
-      return;
-    }
-
-    const entered = otpDigits.join('');
-    if (entered.length !== 6) {
-      setErrorMsg('Masukkan lengkap 6 digit kode verifikasi OTP.');
-      return;
-    }
-
-    if (!constantTimeEqual(entered, expectedOtp)) {
-      const remaining = otpAttemptsLeft - 1;
-      setOtpAttemptsLeft(remaining);
-      setOtpDigits(['', '', '', '', '', '']);
-      otpRefs.current[0]?.focus();
-
-      if (remaining <= 0) {
-        setAuthLogs(
-          recordAdminAuthLog(
-            pendingUser.email,
-            'OTP_FAILED',
-            'Verifikasi dibatalkan setelah 3x kode OTP salah.'
-          )
-        );
-        setPendingUser(null);
-        setExpectedOtp('');
-        setStage('credentials');
-        refreshCaptcha();
-        setErrorMsg('Verifikasi 2FA dibatalkan karena 3x kode OTP salah. Silakan login ulang.');
-      } else {
-        setAuthLogs(
-          recordAdminAuthLog(
-            pendingUser.email,
-            'OTP_FAILED',
-            `Kode OTP tidak sesuai. Sisa percobaan: ${remaining}x.`
-          )
-        );
-        setErrorMsg(`Kode OTP tidak sesuai. Sisa percobaan verifikasi: ${remaining}x.`);
-      }
-      return;
-    }
-
-    // Sukses penuh -> buat token sesi aman & catat audit log
-    createAdminSessionToken(pendingUser.id, pendingUser.role);
-    const loginTimestamp = new Intl.DateTimeFormat('id-ID', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date()) + ' WIB';
-
-    setAuthLogs(
-      recordAdminAuthLog(
-        pendingUser.email,
+      pushAudit(
+        BOOTSTRAP_SUPER_ADMIN_EMAIL,
         'LOGIN_SUCCESS',
-        `Login & verifikasi 2FA berhasil (${pendingUser.role}).`
-      )
-    );
-
-    const authenticatedUser: AdminUser = {
-      ...pendingUser,
-      lastLogin: loginTimestamp,
-    };
-
-    setStage('redirecting');
-    redirectTimerRef.current = setTimeout(() => {
-      onLoginSuccess(authenticatedUser);
-    }, 800);
-  };
-
-  const handleBackToCredentials = () => {
-    setStage('credentials');
-    setPendingUser(null);
-    setExpectedOtp('');
-    setOtpDigits(['', '', '', '', '', '']);
-    setErrorMsg(null);
-    setInfoMsg(null);
-    refreshCaptcha();
-  };
-
-  const formatTimer = (sec: number) => {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        'Login sandi Super Admin server-side berhasil.'
+      );
+      onLoginSuccess({
+        id: 'super-admin-server',
+        name: 'Super Admin SMK YAPEK',
+        email: BOOTSTRAP_SUPER_ADMIN_EMAIL,
+        role: 'Super Admin CMS',
+        avatar: '/logo-emblem.svg',
+        department: 'Unit Sistem Informasi & IT Center',
+        status: 'active',
+        permissions: DEFAULT_ROLE_PERMISSIONS['Super Admin CMS'],
+        lastLogin: new Intl.DateTimeFormat('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date()) + ' WIB',
+      });
+    } catch {
+      setErrorMsg('Gagal memverifikasi sandi ke server.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const roleBadgeClass = (role: AdminUser['role']) => {
@@ -416,10 +251,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
     if (role === 'Kepala Sekolah') {
       return 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border-amber-200 dark:border-amber-800';
     }
-    if (role === 'Admin Humas & Redaksi') {
-      return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
-    }
-    return 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800';
+    return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
   };
 
   return (
@@ -429,7 +261,6 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
       }`}
     >
       <div className="w-full max-w-5xl space-y-5">
-        {/* Bar Navigasi Atas */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
@@ -441,45 +272,69 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
           </button>
 
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[11px] font-bold text-[#0F4374] dark:text-sky-300 shadow-xs">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Autentikasi Multi-Lapis • {activeAccountCount}/{adminUsers.length} Akun Aktif</span>
+            <Database className={`w-3.5 h-3.5 ${firestoreConnected ? 'text-emerald-500' : 'text-amber-500'}`} />
+            <span>
+              {firestoreConnected ? 'Firebase Firestore Aktif' : 'Menghubungkan Firebase...'} • {activeAccountCount}/{adminUsers.length} Akun
+            </span>
           </div>
         </div>
 
-        {/* Grid Utama: Form Login / OTP + Daftar Akun Admin */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* KOLOM KIRI: KARTU LOGIN & VERIFIKASI 2FA */}
+          {/* KOLOM KIRI: LOGIN FIREBASE & SANDI SUPER ADMIN */}
           <div className="lg:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 sm:p-9 shadow-xl relative overflow-hidden flex flex-col justify-between">
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#0F4374] via-blue-500 to-amber-400" />
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#0F4374] via-amber-400 to-emerald-500" />
 
             <div className="space-y-6">
-              {/* Header Sekolah */}
               <div className="text-center space-y-2.5">
                 <div className="flex justify-center">
                   <SchoolLogo variant={isDarkMode ? 'dark' : 'light'} size="md" />
                 </div>
                 <div>
                   <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-50 dark:bg-blue-950/70 text-[#0F4374] dark:text-sky-300 border border-blue-200 dark:border-blue-800">
-                    Portal Backend Admin CMS
+                    Firebase Auth • Cloud Firestore
                   </span>
                   <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900 dark:text-white">
-                    {stage === 'credentials'
-                      ? 'Login Administrator'
-                      : stage === 'otp'
-                        ? 'Verifikasi 2FA (OTP)'
-                        : 'Akses Diterima'}
+                    Login Administrator
                   </h1>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {stage === 'credentials'
-                      ? 'Masuk menggunakan akun admin terdaftar beserta verifikasi keamanan berlapis.'
-                      : stage === 'otp'
-                        ? 'Masukkan 6 digit kode verifikasi keamanan untuk melanjutkan ke dashboard.'
-                        : 'Token sesi aman dibuat. Mengalihkan ke dashboard admin...'}
+                    Masuk dengan akun Google terdaftar untuk akses penuh Cloud Firestore, atau gunakan sandi Super Admin server.
                   </p>
                 </div>
               </div>
 
-              {/* Pesan Error / Info */}
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('google');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-2 rounded-xl flex items-center justify-center gap-1.5 transition-all ${
+                    authTab === 'google'
+                      ? 'bg-[#0F4374] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Google (Utama)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthTab('passcode');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-2 rounded-xl flex items-center justify-center gap-1.5 transition-all ${
+                    authTab === 'passcode'
+                      ? 'bg-[#0F4374] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Sandi Super Admin</span>
+                </button>
+              </div>
+
               {errorMsg && (
                 <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -488,58 +343,63 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
               )}
 
               {infoMsg && !errorMsg && (
-                <div className="p-3.5 rounded-2xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200 text-xs font-semibold flex items-start gap-2.5">
+                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-start gap-2.5">
                   <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{infoMsg}</span>
                 </div>
               )}
 
-              {/* TAHAP 1: KREDENSIAL + CAPTCHA */}
-              {stage === 'credentials' && (
-                <form onSubmit={handleCredentialsSubmit} className="space-y-4" autoComplete="off">
-                  {/* Honeypot tersembunyi anti-bot */}
-                  <div className="sr-only" aria-hidden="true">
-                    <input
-                      type="text"
-                      name="website_url"
-                      tabIndex={-1}
-                      autoComplete="off"
-                      value={honeypot}
-                      onChange={(e) => setHoneypot(e.target.value)}
-                    />
+              {authTab === 'google' ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-xs text-slate-700 dark:text-slate-200 space-y-1.5">
+                    <div className="font-bold text-[#0F4374] dark:text-sky-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Akses Penuh Cloud Firestore (Direkomendasikan)</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                      Akun Super Admin awal: <code className="font-mono font-bold">{BOOTSTRAP_SUPER_ADMIN_EMAIL}</code>. Staff lain dapat ditambahkan pada menu <strong>Hak Akses &amp; Akun Admin</strong>.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleSignIn()}
+                    disabled={isLoading}
+                    className="w-full py-3.5 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#0F4374] to-[#17528a] hover:from-[#0c365d] hover:to-[#0F4374] shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Menghubungkan ke Firebase Auth...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4 text-amber-400" />
+                        <span>Masuk dengan Akun Google</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void handlePasscodeSubmit(e)} className="space-y-4" autoComplete="off">
+                  <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
+                    {passcodeStatus === 'loading' ? (
+                      <span>Memeriksa konfigurasi sandi server...</span>
+                    ) : passcodeStatus === 'unset' ? (
+                      <span>
+                        <strong>Pengaturan Awal:</strong> Atur sandi Super Admin sekali ini (disimpan terenkripsi <code>scrypt</code> di server). Untuk produksi, tambahkan secret <code>SUPER_ADMIN_PASSWORD</code> di <strong>Settings → Secrets</strong>.
+                      </span>
+                    ) : (
+                      <span>
+                        Verifikasi sandi dilakukan secara aman di server ({passcodeSource === 'env' ? 'Environment Secret' : 'Sandi Terklaim'}). Untuk menulis langsung ke Firestore, gunakan juga tab <strong>Google (Utama)</strong>.
+                      </span>
+                    )}
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                      Email atau ID Akun Admin
+                      {passcodeStatus === 'unset' ? 'Buat Sandi Super Admin Baru' : 'Sandi Super Admin'}
                     </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        required
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="contoh: admin@smkyapekgombong.sch.id"
-                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F4374] dark:focus:ring-sky-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                        Kata Sandi
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowForgotModal(true)}
-                        className="text-[11px] font-semibold text-[#0F4374] dark:text-sky-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <HelpCircle className="w-3 h-3" />
-                        <span>Lupa sandi?</span>
-                      </button>
-                    </div>
                     <div className="relative">
                       <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
@@ -547,211 +407,72 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Masukkan kata sandi akun"
-                        className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F4374] dark:focus:ring-sky-500"
+                        placeholder="Masukkan sandi Super Admin"
+                        className="w-full pl-10 pr-11 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F4374]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                        aria-label="Tampilkan atau sembunyikan kata sandi"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                        aria-label="Tampilkan atau sembunyikan sandi"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
 
-                  {/* Verifikasi CAPTCHA Keamanan */}
-                  <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Verifikasi Keamanan (Anti-Bot)</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={refreshCaptcha}
-                        className="text-[11px] font-bold text-[#0F4374] dark:text-sky-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Acak ulang</span>
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <div className="px-4 py-2 rounded-xl bg-[#0F4374] text-amber-300 font-mono font-black text-sm tracking-wider select-none flex-shrink-0">
-                        {captcha.question}
+                  {passcodeStatus === 'unset' && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        Ulangi Sandi Super Admin
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Ketik ulang sandi"
+                          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F4374]"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        required
-                        maxLength={4}
-                        value={captchaInput}
-                        onChange={(e) => setCaptchaInput(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Hasil angka"
-                        className="flex-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 font-mono text-sm font-bold focus:outline-none focus:ring-2 focus:ring-[#0F4374]"
-                      />
                     </div>
-                  </div>
+                  )}
 
                   <button
                     type="submit"
-                    disabled={isLoading || lockSeconds > 0}
+                    disabled={isLoading || passcodeStatus === 'loading'}
                     className="w-full py-3 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-[#0F4374] to-[#17528a] hover:from-[#0c365d] hover:to-[#0F4374] shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
                   >
                     {isLoading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Memeriksa Kredensial...</span>
-                      </>
-                    ) : lockSeconds > 0 ? (
-                      <>
-                        <ShieldAlert className="w-4 h-4 text-amber-300" />
-                        <span>Terkunci Sementara ({lockSeconds} dtk)</span>
+                        <span>Memverifikasi...</span>
                       </>
                     ) : (
                       <>
-                        <ShieldCheck className="w-4 h-4 text-amber-400" />
-                        <span>Lanjut ke Verifikasi OTP</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <KeyRound className="w-4 h-4 text-amber-400" />
+                        <span>
+                          {passcodeStatus === 'unset'
+                            ? 'Simpan & Masuk Dashboard'
+                            : 'Verifikasi & Masuk Dashboard'}
+                        </span>
                       </>
                     )}
                   </button>
                 </form>
               )}
-
-              {/* TAHAP 2: VERIFIKASI KODE OTP 2FA */}
-              {stage === 'otp' && pendingUser && (
-                <form onSubmit={handleVerifyOtp} className="space-y-4">
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <img
-                        src={safeImageSrc(pendingUser.avatar)}
-                        alt={pendingUser.name}
-                        className="w-9 h-9 rounded-xl object-cover border border-slate-300 dark:border-slate-600 flex-shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold truncate">{pendingUser.name}</div>
-                        <div className="text-[11px] font-mono text-slate-500 truncate">
-                          {pendingUser.email}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold flex-shrink-0 ${roleBadgeClass(pendingUser.role)}`}
-                    >
-                      {pendingUser.role}
-                    </span>
-                  </div>
-
-                  {/* Kotak Simulasi OTP agar pengguna lokal dapat menguji 2FA */}
-                  <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-amber-900 dark:text-amber-200">
-                        Kode OTP Terkirim (Mode Uji Lokal)
-                      </div>
-                      <div className="text-[11px] text-amber-700 dark:text-amber-300">
-                        Masukkan kode 6 digit ini untuk verifikasi 2FA:
-                      </div>
-                    </div>
-                    <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 font-mono text-base font-black tracking-widest text-[#0F4374] dark:text-amber-300 select-all">
-                      {expectedOtp}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-bold">
-                      <span className="text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
-                        <Fingerprint className="w-3.5 h-3.5 text-[#0F4374] dark:text-sky-400" />
-                        <span>Masukkan Kode 6 Digit</span>
-                      </span>
-                      <span
-                        className={`font-mono inline-flex items-center gap-1 ${
-                          otpSecondsLeft <= 20 ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'
-                        }`}
-                      >
-                        <Clock className="w-3 h-3" />
-                        {formatTimer(otpSecondsLeft)}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-6 gap-2">
-                      {otpDigits.map((digit, idx) => (
-                        <input
-                          key={idx}
-                          ref={(el) => {
-                            otpRefs.current[idx] = el;
-                          }}
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={6}
-                          value={digit}
-                          onChange={(e) => handleOtpDigitChange(idx, e.target.value)}
-                          onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                          className="h-12 w-full text-center font-mono text-xl font-black rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:border-[#0F4374] dark:focus:border-sky-400 focus:outline-none"
-                        />
-                      ))}
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span>Sisa percobaan OTP: <strong>{otpAttemptsLeft}x</strong></span>
-                      <button
-                        type="button"
-                        onClick={() => issueNewOtp(pendingUser)}
-                        className="font-bold text-[#0F4374] dark:text-sky-400 hover:underline inline-flex items-center gap-1"
-                      >
-                        <RefreshCw className="w-3 h-3" />
-                        <span>Kirim ulang kode</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleBackToCredentials}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={otpSecondsLeft <= 0}
-                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-md"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Verifikasi &amp; Masuk Dashboard</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* TAHAP 3: REDIRECT */}
-              {stage === 'redirecting' && pendingUser && (
-                <div className="py-6 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
-                    <CheckCircle2 className="w-9 h-9" />
-                  </div>
-                  <div className="text-sm font-black text-slate-900 dark:text-white">
-                    Selamat datang, {pendingUser.name}
-                  </div>
-                  <div className="text-xs text-slate-500 inline-flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F4374]" />
-                    <span>Menyiapkan hak akses {pendingUser.role}...</span>
-                  </div>
-                </div>
-              )}
             </div>
 
-            {/* Footer Ringkasan Keamanan */}
             <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2 text-center text-[10px] font-bold text-slate-500">
               <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-[#0F4374] dark:text-sky-400">5× Gagal</div>
-                <div>Kunci Otomatis</div>
+                <div className="text-[#0F4374] dark:text-sky-400">Firebase</div>
+                <div>Cloud Firestore</div>
               </div>
               <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-emerald-600 dark:text-emerald-400">2FA OTP</div>
-                <div>Wajib 6 Digit</div>
+                <div className="text-emerald-600 dark:text-emerald-400">scrypt + HMAC</div>
+                <div>Server Verified</div>
               </div>
               <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/60">
                 <div className="text-amber-600 dark:text-amber-400">30 Menit</div>
@@ -760,16 +481,16 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
             </div>
           </div>
 
-          {/* KOLOM KANAN: DAFTAR AKUN ADMIN TERDAFTAR & LOG AUDIT LOGIN */}
+          {/* KOLOM KANAN: DAFTAR AKUN & LOG AUDIT */}
           <div className="lg:col-span-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-xl flex flex-col gap-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
                 <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                   <Users className="w-4 h-4 text-[#0F4374] dark:text-sky-400" />
-                  <span>Daftar Akun Admin Terdaftar</span>
+                  <span>Direktori Akun Admin</span>
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Klik akun untuk mengisi email saja. Kata sandi &amp; OTP tetap wajib diverifikasi.
+                  Hak akses (RBAC) dikendalikan langsung oleh aturan keamanan Firestore.
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-[11px] font-bold">
@@ -813,84 +534,57 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                 </div>
 
                 <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1 flex-1">
-                  {filteredAccounts.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-slate-400">
-                      Tidak ada akun admin yang cocok dengan pencarian.
-                    </div>
-                  ) : (
-                    filteredAccounts.map((user) => {
-                      const isActive = user.status !== 'inactive';
-                      const isSelected = identifier.trim().toLowerCase() === user.email.toLowerCase();
-                      return (
-                        <button
-                          key={user.id}
-                          type="button"
-                          onClick={() => handleSelectAccountEmail(user)}
-                          className={`w-full text-left p-3 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
-                            isSelected
-                              ? 'border-[#0F4374] bg-blue-50/70 dark:bg-blue-950/40 dark:border-sky-500'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <img
-                              src={safeImageSrc(user.avatar)}
-                              alt={user.name}
-                              className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 flex-shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {user.name}
-                              </div>
-                              <div className="text-[11px] font-mono text-slate-500 truncate">
-                                {user.email}
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${roleBadgeClass(user.role)}`}
-                                >
-                                  {user.role}
-                                </span>
-                                <span className="text-[10px] text-slate-400">
-                                  {(user.permissions || []).length} modul
-                                </span>
-                              </div>
+                  {filteredAccounts.map((user) => {
+                    const isActive = user.status !== 'inactive';
+                    return (
+                      <div
+                        key={user.id}
+                        className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={safeImageSrc(user.avatar)}
+                            alt={user.name}
+                            className="w-10 h-10 rounded-xl object-cover border border-slate-200 dark:border-slate-700 flex-shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                              {user.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-500 truncate">
+                              {user.email}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${roleBadgeClass(user.role)}`}>
+                                {user.role}
+                              </span>
                             </div>
                           </div>
+                        </div>
 
-                          <div className="flex-shrink-0">
-                            {isActive ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
-                                <UserCheck className="w-3 h-3" />
-                                <span>Aktif</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[10px] font-bold">
-                                <UserX className="w-3 h-3" />
-                                <span>Nonaktif</span>
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
-                  <div className="font-bold text-slate-800 dark:text-white">
-                    Sinkronisasi Otomatis Hak Akses (RBAC)
-                  </div>
-                  <p>
-                    Setiap penambahan, penonaktifan, atau reset kata sandi akun pada menu <strong>Hak Akses &amp; Akun Admin</strong> langsung berlaku di halaman login ini.
-                  </p>
+                        <div className="flex-shrink-0">
+                          {isActive ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              <UserCheck className="w-3 h-3" />
+                              <span>Aktif</span>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[10px] font-bold">
+                              <UserX className="w-3 h-3" />
+                              <span>Nonaktif</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             ) : (
               <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1 flex-1">
                 {authLogs.length === 0 ? (
                   <div className="py-12 text-center text-xs text-slate-400">
-                    Belum ada riwayat percobaan login yang tercatat.
+                    Belum ada riwayat login yang tercatat.
                   </div>
                 ) : (
                   authLogs.map((log) => (
@@ -903,9 +597,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             log.event === 'LOGIN_SUCCESS'
                               ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : log.event === 'LOCKOUT' || log.event === 'INACTIVE_BLOCKED'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                           }`}
                         >
                           {log.event}
@@ -924,42 +616,6 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
           </div>
         </div>
       </div>
-
-      {/* Modal Panduan Lupa Kata Sandi */}
-      {showForgotModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowForgotModal(false)}
-        >
-          <div
-            className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6 space-y-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-slate-900 dark:text-white">
-                Bantuan Reset Kata Sandi
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowForgotModal(false)}
-                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Demi keamanan akun administrator sekolah, reset kata sandi hanya dapat dilakukan oleh <strong>Super Admin CMS</strong> melalui menu <strong>Hak Akses &amp; Akun Admin</strong> (tombol <em>Reset Kata Sandi</em>) atau melalui database MySQL tabel <code>users_admin</code> menggunakan <code>password_hash()</code> pada versi PHP.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowForgotModal(false)}
-              className="w-full py-2.5 rounded-xl bg-[#0F4374] text-white text-xs font-bold"
-            >
-              Mengerti
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

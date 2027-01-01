@@ -1,0 +1,400 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin account record in Firestore used for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "Super Admin CMS",
+            "Admin Humas & Redaksi",
+            "Kepala Sekolah",
+            "Admin PPDB & Kesiswaan",
+            "Admin BKK & Alumni",
+            "Admin IT & Operator"
+          ]
+        },
+        "department": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "name", "email", "role", "active"]
+    },
+    "SchoolIdentity": {
+      "title": "SchoolIdentity",
+      "description": "Public school profile, contact information, vision, missions, and KPIs.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "shortName": { "type": "string", "maxLength": 40 },
+        "motto": { "type": "string", "maxLength": 200 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "logo": { "type": "string", "maxLength": 500 },
+        "npsn": { "type": "string", "maxLength": 30 },
+        "accreditation": { "type": "string", "maxLength": 40 },
+        "establishedYear": { "type": "string", "maxLength": 16 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "altPhone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 120 },
+        "website": { "type": "string", "maxLength": 200 },
+        "instagram": { "type": "string", "maxLength": 200 },
+        "instagramHandle": { "type": "string", "maxLength": 80 },
+        "vision": { "type": "string", "maxLength": 600 },
+        "missions": { "type": "array" },
+        "stats": { "type": "object" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["name", "shortName", "npsn", "email"]
+    },
+    "HeadmasterProfile": {
+      "title": "HeadmasterProfile",
+      "description": "Public headmaster greeting and profile details.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 120 },
+        "nip": { "type": "string", "maxLength": 60 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "period": { "type": "string", "maxLength": 60 },
+        "quote": { "type": "string", "maxLength": 400 },
+        "speechGreeting": { "type": "string", "maxLength": 200 },
+        "speechContent1": { "type": "string", "maxLength": 2000 },
+        "speechContent2": { "type": "string", "maxLength": 2000 },
+        "speechClosing": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["name", "title"]
+    },
+    "NewsItem": {
+      "title": "NewsItem",
+      "description": "School news articles and announcements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 220 },
+        "category": { "type": "string", "enum": ["Akademik", "Prestasi", "Kegiatan", "PPDB", "BKK"] },
+        "date": { "type": "string", "maxLength": 60 },
+        "image": { "type": "string", "maxLength": 500 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "maxLength": 15000 },
+        "author": { "type": "string", "maxLength": 120 },
+        "views": { "type": "number" },
+        "tags": { "type": "array" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "isHeadline": { "type": "boolean" },
+        "relatedArticleIds": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "category", "summary", "content", "author", "status"]
+    },
+    "PPDBApplicant": {
+      "title": "PPDBApplicant",
+      "description": "Full PPDB registration record containing PII (restricted to admins for read/update/delete).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nisn": { "type": "string", "maxLength": 20, "pattern": "^[0-9]{4,20}$" },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "gender": { "type": "string", "enum": ["Laki-laki", "Perempuan"] },
+        "birthPlace": { "type": "string", "maxLength": 100 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "originSchool": { "type": "string", "maxLength": 160 },
+        "parentName": { "type": "string", "maxLength": 140 },
+        "parentPhone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 350 },
+        "firstMajor": { "type": "string", "maxLength": 40 },
+        "secondMajor": { "type": "string", "maxLength": 40 },
+        "track": { "type": "string", "enum": ["Reguler", "Prestasi", "Afirmasi / KIP"] },
+        "avgReportScore": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Menunggu Verifikasi",
+            "Berkas Lengkap",
+            "Lolos Seleksi Administrasi",
+            "Diterima",
+            "Cadangan",
+            "Ditolak"
+          ]
+        },
+        "notes": { "type": "string", "maxLength": 500 },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "registeredAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "nisn", "fullName", "gender", "originSchool", "firstMajor", "track", "avgReportScore", "status", "registeredAt"]
+    },
+    "PPDBPublicStatus": {
+      "title": "PPDBPublicStatus",
+      "description": "PII-free public lookup projection for checking registration status by exact ID.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nisn": { "type": "string", "maxLength": 20 },
+        "displayName": { "type": "string", "maxLength": 140 },
+        "firstMajor": { "type": "string", "maxLength": 40 },
+        "track": { "type": "string", "enum": ["Reguler", "Prestasi", "Afirmasi / KIP"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Menunggu Verifikasi",
+            "Berkas Lengkap",
+            "Lolos Seleksi Administrasi",
+            "Diterima",
+            "Cadangan",
+            "Ditolak"
+          ]
+        },
+        "registeredAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "displayName", "firstMajor", "track", "status"]
+    },
+    "AlumniTestimonial": {
+      "title": "AlumniTestimonial",
+      "description": "Alumni testimonials with pending moderation status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "graduationYear": { "type": "number" },
+        "major": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "maxLength": 120 },
+        "company": { "type": "string", "maxLength": 140 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "content": { "type": "string", "maxLength": 1200 },
+        "rating": { "type": "number" },
+        "highlight": { "type": "string", "maxLength": 180 },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "submittedAt": { "type": "string", "maxLength": 64 },
+        "sharedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "graduationYear", "major", "content", "rating", "status"]
+    },
+    "ActivityGalleryItem": {
+      "title": "ActivityGalleryItem",
+      "description": "School photo gallery entries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "activityType": {
+          "type": "string",
+          "enum": [
+            "Praktik Kejuruan",
+            "Ekstrakurikuler",
+            "Upacara & Apel",
+            "Kunjungan Industri",
+            "Lomba & Prestasi",
+            "Sosial & Rohani"
+          ]
+        },
+        "date": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 120 },
+        "image": { "type": "string", "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 600 },
+        "photographer": { "type": "string", "maxLength": 100 },
+        "featured": { "type": "boolean" }
+      },
+      "required": ["id", "title", "activityType", "date", "image", "caption"]
+    },
+    "SiaStudent": {
+      "title": "SiaStudent",
+      "description": "Student roster metadata including parent WhatsApp number (admin-only PII; no base64 photos).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nis": { "type": "string", "maxLength": 40 },
+        "nisn": { "type": "string", "maxLength": 30 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "initials": { "type": "string", "maxLength": 8 },
+        "className": { "type": "string", "maxLength": 40 },
+        "majorCode": { "type": "string", "maxLength": 20 },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "homeroomTeacher": { "type": "string", "maxLength": 120 },
+        "parentName": { "type": "string", "maxLength": 120 },
+        "parentPhone": { "type": "string", "maxLength": 20, "pattern": "^(|62[0-9]{8,13})$" },
+        "faceEnrolled": { "type": "boolean" },
+        "faceEnrolledAt": { "type": "string", "maxLength": 64 },
+        "facePhotoRef": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Aktif", "Cuti", "Lulus", "Pindah"] }
+      },
+      "required": ["id", "nis", "fullName", "className", "majorCode", "academicYear", "status"]
+    },
+    "SiaAttendance": {
+      "title": "SiaAttendance",
+      "description": "Daily attendance records captured via AI camera or admin manual entry (no base64 blobs).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "attendanceDate": { "type": "string", "maxLength": 16, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "attendanceMonth": { "type": "string", "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "checkInTime": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "enum": ["Hadir", "Terlambat", "Sakit", "Izin", "Alpa"] },
+        "attendanceMethod": { "type": "string", "enum": ["Kamera AI", "Manual", "Surat Izin"] },
+        "aiVerified": { "type": "boolean" },
+        "aiConfidence": { "type": "number" },
+        "aiSummary": { "type": "string", "maxLength": 300 },
+        "hasSnapshot": { "type": "boolean" },
+        "location": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "studentId", "attendanceDate", "attendanceMonth", "status", "attendanceMethod", "aiVerified"]
+    },
+    "SiaPromotion": {
+      "title": "SiaPromotion",
+      "description": "Student class promotion and graduation history log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "nis": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 140 },
+        "fromClass": { "type": "string", "maxLength": 40 },
+        "toClass": { "type": "string", "maxLength": 40 },
+        "fromAcademicYear": { "type": "string", "maxLength": 20 },
+        "toAcademicYear": { "type": "string", "maxLength": 20 },
+        "actionType": { "type": "string", "enum": ["Naik Kelas", "Tinggal Kelas", "Lulus", "Pindah"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "processedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studentId", "nis", "studentName", "fromClass", "toClass", "actionType", "createdAt"]
+    },
+    "WaSettings": {
+      "title": "WaSettings",
+      "description": "Daily 08:00 WIB WhatsApp notification schedule and message templates.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "scheduleTime": { "type": "string", "maxLength": 10 },
+        "notifyPresent": { "type": "boolean" },
+        "notifyAbsent": { "type": "boolean" },
+        "templatePresent": { "type": "string", "maxLength": 1000 },
+        "templateAbsent": { "type": "string", "maxLength": 1000 },
+        "lastRunDate": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["enabled", "scheduleTime", "notifyPresent", "notifyAbsent"]
+    },
+    "WaLog": {
+      "title": "WaLog",
+      "description": "Parent WhatsApp notification dispatch audit log (admin-only PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "nis": { "type": "string", "maxLength": 40 },
+        "studentName": { "type": "string", "maxLength": 140 },
+        "className": { "type": "string", "maxLength": 40 },
+        "parentPhone": { "type": "string", "maxLength": 24 },
+        "notificationDate": { "type": "string", "maxLength": 20 },
+        "scheduledTime": { "type": "string", "maxLength": 30 },
+        "attendanceStatus": { "type": "string", "maxLength": 40 },
+        "messageBody": { "type": "string", "maxLength": 1200 },
+        "deliveryStatus": { "type": "string", "enum": ["Terkirim", "Simulasi", "Antrean", "Gagal"] },
+        "gatewayResponse": { "type": "string", "maxLength": 300 },
+        "sentAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "studentId", "studentName", "parentPhone", "notificationDate", "deliveryStatus", "sentAt"]
+    },
+    "SecurityChecklist": {
+      "title": "SecurityChecklist",
+      "description": "Admin security release checklist state.",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["items"]
+    },
+    "AuthAuditLog": {
+      "title": "AuthAuditLog",
+      "description": "Immutable admin authentication audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "event": { "type": "string", "maxLength": 40 },
+        "detail": { "type": "string", "maxLength": 300 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "email", "event", "detail", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Trusted Admin RBAC directory keyed by Firebase Auth UID (or sanitized ID for invited staff)."
+    },
+    "/school_identity/{docId}": {
+      "schema": { "$ref": "SchoolIdentity" },
+      "description": "School profile and branding document ('main')."
+    },
+    "/headmaster_profile/{docId}": {
+      "schema": { "$ref": "HeadmasterProfile" },
+      "description": "Headmaster greeting and profile document ('main')."
+    },
+    "/news/{newsId}": {
+      "schema": { "$ref": "NewsItem" },
+      "description": "School news articles and announcements."
+    },
+    "/ppdb_applicants/{applicantId}": {
+      "schema": { "$ref": "PPDBApplicant" },
+      "description": "Full PPDB registration records containing PII (admin read/update/delete, public create)."
+    },
+    "/ppdb_status/{applicantId}": {
+      "schema": { "$ref": "PPDBPublicStatus" },
+      "description": "PII-free public lookup projection for exact ID status check."
+    },
+    "/alumni_testimonials/{testimonialId}": {
+      "schema": { "$ref": "AlumniTestimonial" },
+      "description": "Alumni testimonials (public reads approved only; public creates pending only)."
+    },
+    "/activity_gallery/{galleryId}": {
+      "schema": { "$ref": "ActivityGalleryItem" },
+      "description": "School activity gallery photos."
+    },
+    "/sia_students/{studentId}": {
+      "schema": { "$ref": "SiaStudent" },
+      "description": "SIA student roster with parent WhatsApp numbers (admin-only PII)."
+    },
+    "/sia_attendance/{recordId}": {
+      "schema": { "$ref": "SiaAttendance" },
+      "description": "SIA daily attendance logs (admin full access; public check-in create)."
+    },
+    "/sia_promotions/{promotionId}": {
+      "schema": { "$ref": "SiaPromotion" },
+      "description": "Student promotion and graduation audit logs (admin-only)."
+    },
+    "/wa_settings/{docId}": {
+      "schema": { "$ref": "WaSettings" },
+      "description": "WhatsApp 08:00 WIB automation settings document ('main', admin-only)."
+    },
+    "/wa_logs/{logId}": {
+      "schema": { "$ref": "WaLog" },
+      "description": "WhatsApp dispatch audit logs (admin-only)."
+    },
+    "/security_checklists/{docId}": {
+      "schema": { "$ref": "SecurityChecklist" },
+      "description": "Admin security release checklist document ('main', admin-only)."
+    },
+    "/auth_audit_logs/{logId}": {
+      "schema": { "$ref": "AuthAuditLog" },
+      "description": "Immutable admin authentication audit log (admin read/create)."
+    }
+  }
+}

@@ -3,17 +3,20 @@ import {
   Database,
   Table2,
   Download,
-  Copy,
-  Check,
   Search,
   Code2,
-  Server,
   Printer,
   FileSpreadsheet,
   FileText,
   Layers,
   ShieldCheck,
-  Terminal,
+  CloudUpload,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Flame,
+  RefreshCw,
+  LogIn,
 } from 'lucide-react';
 import {
   PPDBApplicant,
@@ -22,13 +25,21 @@ import {
   ActivityGalleryItem,
   SchoolIdentity,
   AdminUser,
+  HeadmasterProfile,
 } from '../../types';
+import {
+  FIREBASE_DATABASE_ID,
+  FIREBASE_PROJECT_ID,
+} from '../../firebase';
+import { useFirebase } from '../../contexts/FirebaseContext';
+import {
+  seedPortalDataToFirestore,
+  fetchLiveFirestoreCollectionCounts,
+  FIRESTORE_SYNC_EVENT,
+} from '../../services/firebaseService';
 import {
   downloadMysqlXamppSqlFile,
   RAW_MYSQL_XAMPP_SQL,
-  RAW_PHP_KONEKSI,
-  RAW_PHP_PPDB,
-  downloadFileContent,
 } from '../../db/mysqlData';
 import {
   loadStudentRoster,
@@ -38,6 +49,7 @@ import {
   loadWaSettings,
   loadWaLogs,
 } from '../../data/attendanceData';
+import { INITIAL_HEADMASTER_PROFILE, INITIAL_SCHOOL_IDENTITY } from '../../data/schoolData';
 import {
   printBorderedReport,
   exportBorderedExcel,
@@ -50,65 +62,56 @@ interface AdminDatabaseSectionProps {
   testimonials: AlumniTestimonial[];
   galleryItems: ActivityGalleryItem[];
   schoolInfo?: SchoolIdentity;
+  headmaster?: HeadmasterProfile;
   adminUsers?: AdminUser[];
   onUpdateApplicants?: (updated: PPDBApplicant[]) => void;
   onUpdateNews?: (updated: NewsItem[]) => void;
   onUpdateSchoolInfo?: (updated: SchoolIdentity) => void;
   onUpdateTestimonials?: (updated: AlumniTestimonial[]) => void;
   onUpdateGallery?: (updated: ActivityGalleryItem[]) => void;
+  onRefreshFromFirestore?: () => Promise<{ publicOnly: boolean; totalPulled: number }>;
   isDarkMode: boolean;
 }
 
-interface MysqlTableViewData {
+interface CollectionViewData {
   id: string;
-  tableName: string;
+  collectionName: string;
   label: string;
-  group: string;
+  access: string;
   headers: string[];
   rows: (string | number)[][];
 }
 
-const SCHEMA_GROUPS = [
-  { group: 'Profil & Jurusan', items: ['school_identity', 'headmaster_profile', 'majors'] },
-  { group: 'Berita & Lampiran', items: ['news', 'news_attachments', 'news_content_images'] },
-  { group: 'PPDB & BKK', items: ['ppdb_applicants', 'job_postings', 'bkk_applications'] },
-  { group: 'Alumni & Galeri', items: ['alumni_testimonials', 'activity_gallery'] },
+const FIRESTORE_COLLECTIONS_SCHEMA = [
   {
-    group: 'Portal Akademik (SIA)',
-    items: [
-      'sia_students',
-      'sia_student_promotions',
-      'sia_schedules',
-      'sia_grades',
-      'sia_attendance',
-      'sia_attendance_monthly_recap',
-      'wa_notification_settings',
-      'wa_notification_logs',
-      'sia_materials',
-    ],
-  },
-  { group: 'Instagram & Kontak', items: ['instagram_profile', 'instagram_posts', 'contact_messages'] },
-  { group: 'Admin RBAC & OTP', items: ['admin_roles', 'admin_users', 'admin_verification_codes'] },
-  { group: 'Analitik & Trafik', items: ['daily_traffic', 'traffic_sources', 'top_pages_traffic', 'visitor_logs'] },
-  {
-    group: '7 SQL Views Laporan',
-    items: [
-      'v_ppdb_summary',
-      'v_news_summary',
-      'v_bkk_jobs_with_applicants',
-      'v_sia_student_grades',
-      'v_sia_attendance_summary',
-      'v_sia_monthly_attendance_recap',
-      'v_sia_class_monthly_attendance_recap',
-    ],
+    group: 'Identitas & Konten Publik',
+    access: 'Baca Publik • Tulis Admin',
+    items: ['school_identity', 'headmaster_profile', 'news', 'activity_gallery'],
   },
   {
-    group: '3 Triggers Otomatis',
-    items: [
-      'trg_sia_attendance_after_insert',
-      'trg_sia_attendance_after_update',
-      'trg_sia_attendance_after_delete',
-    ],
+    group: 'PPDB Online (PII Terpisah)',
+    access: 'Kirim Publik • Baca/Edit Admin',
+    items: ['ppdb_applicants', 'ppdb_status'],
+  },
+  {
+    group: 'Testimoni Alumni',
+    access: 'Baca Approved Publik • Moderasi Admin',
+    items: ['alumni_testimonials'],
+  },
+  {
+    group: 'Portal SIA & Presensi AI',
+    access: 'Data Siswa PII Khusus Admin',
+    items: ['sia_students', 'sia_attendance', 'sia_promotions'],
+  },
+  {
+    group: 'Notifikasi WA 08.00 WIB',
+    access: 'Khusus Admin Terverifikasi',
+    items: ['wa_settings', 'wa_logs'],
+  },
+  {
+    group: 'Keamanan & RBAC',
+    access: 'Admin & Log Audit Immutabel',
+    items: ['admins', 'security_checklists', 'auth_audit_logs'],
   },
 ];
 
@@ -118,28 +121,62 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
   testimonials,
   galleryItems,
   schoolInfo,
+  headmaster,
   adminUsers = [],
+  onRefreshFromFirestore,
 }) => {
-  const [activeTab, setActiveTab] = useState<'explorer' | 'schema' | 'sql_download'>('explorer');
-  const [selectedTableId, setSelectedTableId] = useState<string>('ppdb_applicants');
+  const {
+    firestoreConnected,
+    firestoreMessage,
+    isFirestoreAdmin,
+    firebaseUser,
+    lastSyncAt,
+    recheckConnection,
+    signInWithGoogleAdmin,
+  } = useFirebase();
+  const [activeTab, setActiveTab] = useState<'explorer' | 'schema' | 'sync'>('explorer');
+  const [selectedId, setSelectedId] = useState<string>('ppdb_applicants');
   const [searchQuery, setSearchQuery] = useState('');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [isPulling, setIsPulling] = useState(false);
+  const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [liveCounts, setLiveCounts] = useState<Record<string, number> | null>(null);
+  const [syncNotice, setSyncNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const studentRoster = useMemo(() => loadStudentRoster(), []);
-  const promotionHistory = useMemo(() => loadPromotionHistory(), []);
-  const attendanceRecords = useMemo(() => loadAllAttendanceRecords(), []);
+  React.useEffect(() => {
+    const onSync = () => setSyncVersion((v) => v + 1);
+    window.addEventListener(FIRESTORE_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(FIRESTORE_SYNC_EVENT, onSync);
+  }, []);
+
+  React.useEffect(() => {
+    if (!firestoreConnected) return;
+    let active = true;
+    void fetchLiveFirestoreCollectionCounts(isFirestoreAdmin).then((counts) => {
+      if (active) setLiveCounts(counts);
+    });
+    return () => {
+      active = false;
+    };
+  }, [firestoreConnected, isFirestoreAdmin, syncVersion]);
+
+  const studentRoster = useMemo(() => loadStudentRoster(), [syncVersion]);
+  const promotionHistory = useMemo(() => loadPromotionHistory(), [syncVersion]);
+  const attendanceRecords = useMemo(() => loadAllAttendanceRecords(), [syncVersion]);
   const monthlyRecaps = useMemo(() => computeMonthlyRecaps(attendanceRecords), [attendanceRecords]);
-  const waSettings = useMemo(() => loadWaSettings(), []);
-  const waLogs = useMemo(() => loadWaLogs(), []);
+  const waSettings = useMemo(() => loadWaSettings(), [syncVersion]);
+  const waLogs = useMemo(() => loadWaLogs(), [syncVersion]);
 
-  const tables = useMemo<MysqlTableViewData[]>(
+  const collections = useMemo<CollectionViewData[]>(
     () => [
       {
         id: 'ppdb_applicants',
-        tableName: 'ppdb_applicants',
+        collectionName: 'ppdb_applicants',
         label: 'Pendaftar PPDB',
-        group: 'Kesiswaan',
-        headers: ['ID Registrasi', 'NISN', 'Nama Lengkap', 'Asal Sekolah', 'Jurusan 1', 'Jalur', 'Rapor', 'Status', 'Diverifikasi Oleh'],
+        access: 'PII Khusus Admin',
+        headers: ['ID', 'NISN', 'Nama Lengkap', 'Asal Sekolah', 'Jurusan', 'Jalur', 'Rapor', 'Status'],
         rows: applicants.map((a) => [
           a.id,
           a.nisn,
@@ -149,15 +186,14 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           a.track,
           a.avgReportScore,
           a.status,
-          a.verifiedBy || '-',
         ]),
       },
       {
         id: 'sia_students',
-        tableName: 'sia_students',
-        label: 'Data Siswa SIA',
-        group: 'Akademik',
-        headers: ['ID Siswa', 'NIS', 'Nama Lengkap', 'Kelas', 'Jurusan', 'Tahun Aktif', 'No WA Ortu', 'Foto AI', 'Wali Kelas', 'Status'],
+        collectionName: 'sia_students',
+        label: 'Siswa SIA',
+        access: 'PII Khusus Admin',
+        headers: ['ID', 'NIS', 'Nama', 'Kelas', 'Jurusan', 'Tahun Aktif', 'No WA Ortu', 'Status'],
         rows: studentRoster.map((s) => [
           s.id,
           s.nis,
@@ -166,35 +202,15 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           s.majorCode,
           s.academicYear,
           s.parentPhone || '-',
-          s.facePhotoUrl ? 'Terdaftar' : 'Belum',
-          s.homeroomTeacher,
           s.status,
         ]),
       },
       {
-        id: 'sia_student_promotions',
-        tableName: 'sia_student_promotions',
-        label: 'Riwayat Kenaikan Kelas',
-        group: 'Akademik',
-        headers: ['ID', 'NIS', 'Nama Siswa', 'Kelas Asal', 'Kelas Tujuan', 'Tahun Asal', 'Tahun Tujuan', 'Aksi', 'Waktu'],
-        rows: promotionHistory.map((p) => [
-          p.id,
-          p.nis,
-          p.studentName,
-          p.fromClass,
-          p.toClass,
-          p.fromAcademicYear,
-          p.toAcademicYear,
-          p.actionType,
-          p.createdAt,
-        ]),
-      },
-      {
         id: 'sia_attendance',
-        tableName: 'sia_attendance',
-        label: 'Log Presensi Harian',
-        group: 'Akademik',
-        headers: ['ID Siswa', 'Tanggal', 'Bulan', 'Jam Masuk', 'Status', 'Metode', 'AI Verified', 'Skor AI (%)'],
+        collectionName: 'sia_attendance',
+        label: 'Log Presensi AI',
+        access: 'Baca Admin',
+        headers: ['ID Siswa', 'Tanggal', 'Bulan', 'Jam', 'Status', 'Metode', 'AI Verified', 'Skor'],
         rows: attendanceRecords.map((r) => [
           r.studentId,
           r.attendanceDate,
@@ -203,15 +219,15 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           r.status,
           r.attendanceMethod,
           r.aiVerified ? 'Ya' : 'Tidak',
-          r.aiConfidence !== null ? r.aiConfidence.toFixed(1) : '-',
+          r.aiConfidence !== null ? `${r.aiConfidence.toFixed(1)}%` : '-',
         ]),
       },
       {
-        id: 'sia_attendance_monthly_recap',
-        tableName: 'sia_attendance_monthly_recap',
-        label: 'Rekap Presensi Bulanan',
-        group: 'Akademik',
-        headers: ['Periode', 'Total Hari', 'Hadir', 'Terlambat', 'Sakit', 'Izin', 'Alpa', 'AI Verified', '% Hadir'],
+        id: 'sia_attendance_monthly',
+        collectionName: 'sia_attendance (rekap)',
+        label: 'Rekap Bulanan',
+        access: 'Kalkulasi Otomatis',
+        headers: ['Periode', 'Hari', 'Hadir', 'Terlambat', 'Sakit', 'Izin', 'Alpa', '% Hadir'],
         rows: monthlyRecaps.map((m) => [
           m.periodMonth,
           m.totalDays,
@@ -220,37 +236,34 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           m.totalSakit,
           m.totalIzin,
           m.totalAlpa,
-          m.totalAiVerified,
           `${m.attendancePercentage.toFixed(1)}%`,
         ]),
       },
       {
-        id: 'wa_notification_settings',
-        tableName: 'wa_notification_settings',
-        label: 'Pengaturan WA 08.00 WIB',
-        group: 'Akademik',
-        headers: ['Jadwal (WIB)', 'Zona Waktu', 'Aktif', 'Kirim Hadir', 'Kirim Tidak Hadir', 'Terakhir Jalan'],
-        rows: [[
-          waSettings.scheduleTime,
-          'Asia/Jakarta',
-          waSettings.enabled ? 'Ya' : 'Tidak',
-          waSettings.notifyPresent ? 'Ya' : 'Tidak',
-          waSettings.notifyAbsent ? 'Ya' : 'Tidak',
-          waSettings.lastRunDate || 'Belum',
-        ]],
+        id: 'sia_promotions',
+        collectionName: 'sia_promotions',
+        label: 'Riwayat Kenaikan',
+        access: 'Khusus Admin',
+        headers: ['NIS', 'Nama Siswa', 'Kelas Asal', 'Kelas Tujuan', 'Aksi', 'Waktu'],
+        rows: promotionHistory.map((p) => [
+          p.nis,
+          p.studentName,
+          p.fromClass,
+          p.toClass,
+          p.actionType,
+          p.createdAt,
+        ]),
       },
       {
-        id: 'wa_notification_logs',
-        tableName: 'wa_notification_logs',
-        label: 'Log Notifikasi WA Ortu',
-        group: 'Akademik',
-        headers: ['Tanggal', 'Jadwal', 'NIS', 'Nama Siswa', 'Kelas', 'No WA Ortu', 'Presensi', 'Status Kirim'],
+        id: 'wa_logs',
+        collectionName: 'wa_logs',
+        label: 'Log WA 08.00 WIB',
+        access: 'PII Khusus Admin',
+        headers: ['Tanggal', 'NIS', 'Nama', 'No WA Ortu', 'Presensi', 'Status Kirim'],
         rows: waLogs.map((l) => [
           l.notificationDate,
-          l.scheduledTime,
           l.nis,
           l.studentName,
-          l.className,
           l.parentPhone,
           l.attendanceStatus,
           l.deliveryStatus,
@@ -258,26 +271,25 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
       },
       {
         id: 'news',
-        tableName: 'news',
+        collectionName: 'news',
         label: 'Berita & Warta',
-        group: 'Publikasi',
-        headers: ['ID', 'Judul Berita', 'Kategori', 'Penulis', 'Tanggal', 'Views', 'Status'],
+        access: 'Publik (published)',
+        headers: ['ID', 'Judul', 'Kategori', 'Penulis', 'Tanggal', 'Status'],
         rows: newsList.map((n) => [
           n.id,
           n.title,
           n.category,
           n.author,
           n.date,
-          n.views,
           n.status || 'published',
         ]),
       },
       {
         id: 'alumni_testimonials',
-        tableName: 'alumni_testimonials',
+        collectionName: 'alumni_testimonials',
         label: 'Testimoni Alumni',
-        group: 'Alumni',
-        headers: ['ID', 'Nama Alumni', 'Angkatan', 'Jurusan', 'Perusahaan', 'Rating', 'Status'],
+        access: 'Publik (approved)',
+        headers: ['ID', 'Nama', 'Angkatan', 'Jurusan', 'Perusahaan', 'Rating', 'Status'],
         rows: testimonials.map((t) => [
           t.id,
           t.name,
@@ -290,112 +302,296 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
       },
       {
         id: 'activity_gallery',
-        tableName: 'activity_gallery',
+        collectionName: 'activity_gallery',
         label: 'Galeri Kegiatan',
-        group: 'Dokumentasi',
-        headers: ['ID', 'Judul Kegiatan', 'Jenis', 'Tanggal', 'Lokasi'],
+        access: 'Baca Publik',
+        headers: ['ID', 'Judul', 'Jenis', 'Tanggal', 'Lokasi'],
         rows: galleryItems.map((g) => [g.id, g.title, g.activityType, g.date, g.location || '-']),
       },
       {
-        id: 'admin_users',
-        tableName: 'admin_users',
+        id: 'admins',
+        collectionName: 'admins',
         label: 'Akun Admin RBAC',
-        group: 'Sistem',
-        headers: ['ID', 'Nama', 'Email', 'Role', 'Unit Kerja', 'Status'],
-        rows: adminUsers.map((u) => [
-          u.id,
-          u.name,
-          u.email,
-          u.role,
-          u.department || '-',
-          u.status || 'active',
-        ]),
+        access: 'Khusus Admin',
+        headers: ['ID', 'Nama', 'Email', 'Role', 'Status'],
+        rows: adminUsers.map((u) => [u.id, u.name, u.email, u.role, u.status || 'active']),
       },
     ],
-    [applicants, studentRoster, promotionHistory, attendanceRecords, monthlyRecaps, waSettings, waLogs, newsList, testimonials, galleryItems, adminUsers]
+    [
+      applicants,
+      studentRoster,
+      attendanceRecords,
+      monthlyRecaps,
+      promotionHistory,
+      waLogs,
+      newsList,
+      testimonials,
+      galleryItems,
+      adminUsers,
+    ]
   );
 
-  const selectedTable = tables.find((t) => t.id === selectedTableId) || tables[0];
-
+  const selected = collections.find((c) => c.id === selectedId) || collections[0];
   const filteredRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return selectedTable.rows;
-    return selectedTable.rows.filter((row) =>
-      row.some((cell) => String(cell).toLowerCase().includes(q))
-    );
-  }, [selectedTable, searchQuery]);
+    if (!q) return selected.rows;
+    return selected.rows.filter((row) => row.some((c) => String(c).toLowerCase().includes(q)));
+  }, [selected, searchQuery]);
 
-  const totalRowsAll = useMemo(
-    () => tables.reduce((acc, tbl) => acc + tbl.rows.length, 0),
-    [tables]
+  const totalDocs = useMemo(
+    () => collections.reduce((acc, c) => acc + c.rows.length, 0),
+    [collections]
   );
 
-  const handleCopy = (text: string, key: string) => {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).catch(() => {});
+  const handleSeedToFirestore = async () => {
+    setSyncNotice(null);
+    if (!isFirestoreAdmin) {
+      setSyncNotice({
+        type: 'error',
+        text: 'Silakan login menggunakan Akun Google Admin (Firebase Auth) terlebih dahulu agar diizinkan menulis data awal ke Cloud Firestore.',
+      });
+      return;
     }
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
+
+    setIsSeeding(true);
+    try {
+      const written = await seedPortalDataToFirestore({
+        schoolInfo: schoolInfo || INITIAL_SCHOOL_IDENTITY,
+        headmaster: headmaster || INITIAL_HEADMASTER_PROFILE,
+        newsList,
+        applicants,
+        testimonials,
+        galleryItems,
+        students: studentRoster,
+        attendance: attendanceRecords,
+        waSettings,
+      });
+      const counts = await fetchLiveFirestoreCollectionCounts(isFirestoreAdmin);
+      setLiveCounts(counts);
+      setSyncNotice({
+        type: 'success',
+        text: `Berhasil menyinkronkan ${written} dokumen awal ke Firebase Cloud Firestore (${FIREBASE_PROJECT_ID}).`,
+      });
+    } catch (err) {
+      setSyncNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menyinkronkan data ke Firestore.',
+      });
+    } finally {
+      setIsSeeding(false);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setSyncNotice(null);
+    setIsTesting(true);
+    try {
+      const res = await recheckConnection();
+      const counts = await fetchLiveFirestoreCollectionCounts(isFirestoreAdmin);
+      setLiveCounts(counts);
+      const remoteTotal = Object.values(counts).reduce((a, b) => a + b, 0);
+      setSyncNotice({
+        type: res.connected ? 'success' : 'error',
+        text: res.connected
+          ? `${res.message} Terdeteksi ${remoteTotal} dokumen live di ${Object.keys(counts).length} koleksi yang dapat diakses.`
+          : res.message,
+      });
+    } catch (err) {
+      setSyncNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menguji koneksi Firestore.',
+      });
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const handlePullFromFirestore = async () => {
+    setSyncNotice(null);
+    if (!onRefreshFromFirestore) return;
+    setIsPulling(true);
+    try {
+      const res = await onRefreshFromFirestore();
+      setSyncVersion((v) => v + 1);
+      const counts = await fetchLiveFirestoreCollectionCounts(isFirestoreAdmin);
+      setLiveCounts(counts);
+      setSyncNotice({
+        type: 'success',
+        text: res.publicOnly
+          ? 'Data publik berhasil ditarik dari Firestore. Tautkan Akun Google Admin untuk menarik koleksi PPDB, SIA & WA.'
+          : `Berhasil menarik ${res.totalPulled} dokumen admin terbaru dari Cloud Firestore ke website.`,
+      });
+    } catch (err) {
+      setSyncNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menarik data dari Cloud Firestore.',
+      });
+    } finally {
+      setIsPulling(false);
+    }
+  };
+
+  const handleLinkGoogleAdmin = async () => {
+    setSyncNotice(null);
+    setIsLinkingGoogle(true);
+    try {
+      const admin = await signInWithGoogleAdmin();
+      const counts = await fetchLiveFirestoreCollectionCounts(true);
+      setLiveCounts(counts);
+      setSyncNotice({
+        type: 'success',
+        text: `Akun Google ${admin.email} berhasil ditautkan! Akses baca/tulis penuh ke Firebase Cloud Firestore aktif.`,
+      });
+      if (onRefreshFromFirestore) {
+        void onRefreshFromFirestore();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menautkan akun Google.';
+      if (!msg.toLowerCase().includes('popup-closed')) {
+        setSyncNotice({ type: 'error', text: msg });
+      }
+    } finally {
+      setIsLinkingGoogle(false);
+    }
   };
 
   const buildReportOptions = () => ({
-    title: `DATA TABEL MYSQL: ${selectedTable.tableName.toUpperCase()}`,
-    subtitle: selectedTable.label,
-    fileName: `mysql_${selectedTable.tableName}`,
-    headers: selectedTable.headers,
+    title: `KOLEKSI FIRESTORE: ${selected.collectionName.toUpperCase()}`,
+    subtitle: selected.label,
+    fileName: `firestore_${selected.id}`,
+    headers: selected.headers,
     rows: filteredRows,
     orientation: 'landscape' as const,
     schoolName: schoolInfo?.name || 'SMK YAPEK GOMBONG',
-    filterInfo: `Database: smk_yapek_db • Tabel: ${selectedTable.tableName} • Total: ${filteredRows.length} baris`,
+    filterInfo: `Project: ${FIREBASE_PROJECT_ID} • Koleksi: ${selected.collectionName}`,
     summaryItems: [
-      { label: 'Database', value: 'smk_yapek_db' },
-      { label: 'Engine', value: 'MySQL / InnoDB' },
-      { label: 'Jumlah Kolom', value: selectedTable.headers.length },
-      { label: 'Jumlah Baris', value: filteredRows.length },
+      { label: 'Engine', value: 'Firebase Firestore' },
+      { label: 'Project ID', value: FIREBASE_PROJECT_ID },
+      { label: 'Dokumen', value: filteredRows.length },
+      { label: 'Akses', value: selected.access },
     ],
   });
 
   return (
     <div className="space-y-6">
-      {/* Header Banner MySQL */}
-      <div className="rounded-3xl border border-[#0F4374]/25 bg-gradient-to-r from-[#0F4374] to-[#17528a] text-white p-6 sm:p-8 shadow-lg">
+      {/* Banner Utama Firebase Firestore */}
+      <div className="rounded-3xl border border-amber-500/30 bg-gradient-to-r from-[#0F4374] via-[#134e85] to-amber-600 text-white p-6 sm:p-8 shadow-lg">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase bg-amber-400 text-slate-950">
-                <Database className="w-3.5 h-3.5" />
-                <span>Database Engine Utama: MySQL / MariaDB</span>
+                <Flame className="w-3.5 h-3.5" />
+                <span>Database Utama: Firebase Cloud Firestore</span>
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-sky-100">
-                XAMPP • Laragon • cPanel
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                  firestoreConnected
+                    ? 'bg-emerald-500/25 text-emerald-100 border border-emerald-300/40'
+                    : 'bg-white/15 text-amber-100'
+                }`}
+              >
+                {firestoreMessage}
               </span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Pusat Database MySQL Sekolah
+              Pusat Database Firebase Sekolah
             </h2>
             <p className="text-xs sm:text-sm text-blue-100 leading-relaxed">
-              Seluruh modul portal (PPDB, Presensi Kamera &amp; Deteksi AI Wajah, Notifikasi WA 08.00 WIB, Import &amp; Kenaikan Kelas Siswa, Berita, Galeri, Testimoni, dan Akun Admin) menggunakan skema relasional <strong>MySQL InnoDB</strong> (<code>smk_yapek_db</code>) lengkap dengan <strong>30 tabel</strong>, <strong>7 SQL Views</strong>, dan <strong>3 Triggers</strong>.
+              Seluruh data portal (PPDB, Siswa SIA, Presensi Kamera AI, Kenaikan Kelas, Notifikasi WA 08.00 WIB, Berita, Galeri, Testimoni, Identitas &amp; Admin RBAC) kini tersimpan di <strong>Cloud Firestore</strong> (<code>{FIREBASE_PROJECT_ID}</code>) dengan aturan keamanan aktif.
             </p>
+            <div className="text-[11px] font-mono text-amber-200/95">
+              Database ID: {FIREBASE_DATABASE_ID}
+              {lastSyncAt ? ` • Sinkronisasi terakhir: ${lastSyncAt}` : ''}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isTesting}
+                onClick={() => void handleTestConnection()}
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1.5 border border-white/25 disabled:opacity-60"
+              >
+                {isTesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />}
+                <span>Uji Koneksi Live</span>
+              </button>
+              {onRefreshFromFirestore && (
+                <button
+                  type="button"
+                  disabled={isPulling}
+                  onClick={() => void handlePullFromFirestore()}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isPulling ? 'animate-spin' : ''}`} />
+                  <span>Tarik Data Live</span>
+                </button>
+              )}
+              {!isFirestoreAdmin && (
+                <button
+                  type="button"
+                  disabled={isLinkingGoogle}
+                  onClick={() => void handleLinkGoogleAdmin()}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {isLinkingGoogle ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogIn className="w-3.5 h-3.5" />}
+                  <span>Hubungkan Google Admin</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3 flex-shrink-0">
             <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur border border-white/20 text-center">
-              <div className="text-2xl font-black text-amber-300">30</div>
-              <div className="text-[10px] font-semibold text-blue-100 uppercase">Tabel MySQL</div>
+              <div className="text-2xl font-black text-amber-300">15</div>
+              <div className="text-[10px] font-semibold text-blue-100 uppercase">Koleksi</div>
             </div>
             <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur border border-white/20 text-center">
-              <div className="text-2xl font-black text-emerald-300">7</div>
-              <div className="text-[10px] font-semibold text-blue-100 uppercase">SQL Views</div>
+              <div className="text-2xl font-black text-emerald-300">
+                {liveCounts ? Object.values(liveCounts).reduce((a, b) => a + b, 0) : '—'}
+              </div>
+              <div className="text-[10px] font-semibold text-blue-100 uppercase">Di Server</div>
             </div>
             <div className="p-3.5 rounded-2xl bg-white/10 backdrop-blur border border-white/20 text-center">
-              <div className="text-2xl font-black text-sky-200">{totalRowsAll}</div>
-              <div className="text-[10px] font-semibold text-blue-100 uppercase">Baris Aktif</div>
+              <div className="text-2xl font-black text-sky-200">{totalDocs}</div>
+              <div className="text-[10px] font-semibold text-blue-100 uppercase">Tampilan</div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Navigasi Tab Database MySQL */}
+      {syncNotice && (
+        <div
+          className={`p-4 rounded-2xl border text-xs font-semibold flex items-start gap-2.5 ${
+            syncNotice.type === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {syncNotice.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          )}
+          <span>{syncNotice.text}</span>
+        </div>
+      )}
+
+      {!isFirestoreAdmin && (
+        <div className="p-4 rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <strong>Mode Baca Publik Aktif</strong> — Anda masuk tanpa sesi Firebase Google Auth{firebaseUser?.email ? ` (${firebaseUser.email})` : ''}. Hubungkan akun Google Admin terverifikasi untuk membaca &amp; menyimpan perubahan langsung ke Cloud Firestore.
+          </div>
+          <button
+            type="button"
+            disabled={isLinkingGoogle}
+            onClick={() => void handleLinkGoogleAdmin()}
+            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black whitespace-nowrap flex items-center gap-1.5 self-start sm:self-auto"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Tautkan Google Admin</span>
+          </button>
+        </div>
+      )}
+
+      {/* Tab Navigasi */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         <button
           type="button"
@@ -403,11 +599,11 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           className={`px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap flex items-center gap-2 transition-all ${
             activeTab === 'explorer'
               ? 'bg-[#0F4374] text-white shadow-md'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
           }`}
         >
           <Table2 className="w-4 h-4 text-amber-400" />
-          <span>Jelajah Data Tabel MySQL</span>
+          <span>Jelajah Koleksi Firestore</span>
         </button>
 
         <button
@@ -416,52 +612,63 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           className={`px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap flex items-center gap-2 transition-all ${
             activeTab === 'schema'
               ? 'bg-[#0F4374] text-white shadow-md'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
           }`}
         >
           <Layers className="w-4 h-4 text-amber-400" />
-          <span>Struktur 30 Tabel, 7 Views &amp; 3 Triggers</span>
+          <span>Struktur &amp; Keamanan Rules</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('sql_download')}
+          onClick={() => setActiveTab('sync')}
           className={`px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap flex items-center gap-2 transition-all ${
-            activeTab === 'sql_download'
+            activeTab === 'sync'
               ? 'bg-[#0F4374] text-white shadow-md'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
           }`}
         >
-          <Code2 className="w-4 h-4 text-amber-400" />
-          <span>Unduh SQL &amp; Koneksi PHP</span>
+          <CloudUpload className="w-4 h-4 text-amber-400" />
+          <span>Sinkronisasi &amp; Cadangan</span>
         </button>
       </div>
 
-      {/* TAB 1: JELAJAH DATA TABEL MYSQL */}
+      {/* TAB 1: JELAJAH KOLEKSI */}
       {activeTab === 'explorer' && (
         <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-4">
             <div className="flex flex-wrap gap-2">
-              {tables.map((tbl) => (
-                <button
-                  key={tbl.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedTableId(tbl.id);
-                    setSearchQuery('');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
-                    selectedTableId === tbl.id
-                      ? 'bg-[#0F4374] text-white border-[#0F4374]'
-                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
-                  }`}
-                >
-                  <code className="text-[10px]">{tbl.tableName}</code>
-                  <span className="px-1.5 py-0.2 rounded-full bg-black/15 text-[10px]">
-                    {tbl.rows.length}
-                  </span>
-                </button>
-              ))}
+              {collections.map((c) => {
+                const remoteCount = liveCounts?.[c.id];
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(c.id);
+                      setSearchQuery('');
+                    }}
+                    title={
+                      remoteCount !== undefined
+                        ? `Tampilan: ${c.rows.length} • Di Cloud Firestore: ${remoteCount}`
+                        : `Tampilan: ${c.rows.length}`
+                    }
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
+                      selectedId === c.id
+                        ? 'bg-[#0F4374] text-white border-[#0F4374]'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <code className="text-[10px]">{c.collectionName}</code>
+                    <span className="px-1.5 rounded-full bg-black/15 text-[10px]">{c.rows.length}</span>
+                    {remoteCount !== undefined && (
+                      <span className="px-1.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[9px] font-black">
+                        cloud: {remoteCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -471,7 +678,7 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`Cari data di tabel ${selectedTable.tableName}...`}
+                  placeholder={`Cari dokumen di ${selected.collectionName}...`}
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs focus:ring-2 focus:ring-[#0F4374] focus:outline-none"
                 />
               </div>
@@ -509,14 +716,9 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 uppercase text-[10px] font-bold">
                 <tr>
-                  <th className="py-3 px-3 border border-slate-200 dark:border-slate-700 text-center w-10">
-                    No
-                  </th>
-                  {selectedTable.headers.map((header) => (
-                    <th
-                      key={header}
-                      className="py-3 px-3.5 border border-slate-200 dark:border-slate-700 whitespace-nowrap"
-                    >
+                  <th className="py-3 px-3 border border-slate-200 dark:border-slate-700 text-center w-10">No</th>
+                  {selected.headers.map((header) => (
+                    <th key={header} className="py-3 px-3.5 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
                       {header}
                     </th>
                   ))}
@@ -526,17 +728,17 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
                 {filteredRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={selectedTable.headers.length + 1}
+                      colSpan={selected.headers.length + 1}
                       className="py-8 text-center text-slate-400 border border-slate-200 dark:border-slate-700"
                     >
-                      Tidak ada baris data yang cocok dengan pencarian.
+                      Tidak ada dokumen yang cocok.
                     </td>
                   </tr>
                 ) : (
                   filteredRows.map((row, rIdx) => (
                     <tr
                       key={rIdx}
-                      className="hover:bg-sky-50/50 dark:hover:bg-slate-800/50 odd:bg-white even:bg-slate-50/50 dark:odd:bg-slate-900 dark:even:bg-slate-900/60"
+                      className="odd:bg-white even:bg-slate-50/50 dark:odd:bg-slate-900 dark:even:bg-slate-900/60"
                     >
                       <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-700 text-center font-mono text-slate-500">
                         {rIdx + 1}
@@ -557,26 +759,29 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
           </div>
           <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
             <span>
-              Tabel aktif: <strong>smk_yapek_db.{selectedTable.tableName}</strong> ({selectedTable.group})
+              Koleksi: <strong>{selected.collectionName}</strong> • Kebijakan: {selected.access}
             </span>
-            <span>Menampilkan {filteredRows.length} dari {selectedTable.rows.length} baris</span>
+            <span>Menampilkan {filteredRows.length} dari {selected.rows.length} dokumen</span>
           </div>
         </div>
       )}
 
-      {/* TAB 2: STRUKTUR SKEMA MYSQL */}
+      {/* TAB 2: STRUKTUR & RULES */}
       {activeTab === 'schema' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {SCHEMA_GROUPS.map((sec) => (
+          {FIRESTORE_COLLECTIONS_SCHEMA.map((sec) => (
             <div
               key={sec.group}
               className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm space-y-3"
             >
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">{sec.group}</h3>
-                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                  {sec.items.length}
-                </span>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{sec.group}</h3>
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                    {sec.access}
+                  </p>
+                </div>
+                <ShieldCheck className="w-4 h-4 text-[#0F4374] dark:text-sky-400 flex-shrink-0" />
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {sec.items.map((item) => (
@@ -584,7 +789,7 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
                     key={item}
                     className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#0F4374] dark:text-sky-300 text-[10px] font-semibold"
                   >
-                    {item}
+                    /{item}
                   </code>
                 ))}
               </div>
@@ -593,126 +798,60 @@ export const AdminDatabaseSection: React.FC<AdminDatabaseSectionProps> = ({
         </div>
       )}
 
-      {/* TAB 3: UNDUH SQL & KONEKSI PHP */}
-      {activeTab === 'sql_download' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm">
+      {/* TAB 3: SINKRONISASI & CADANGAN */}
+      {activeTab === 'sync' && (
+        <div className="space-y-4">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm">
               <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-                <Database className="w-4 h-4 text-[#0F4374] dark:text-sky-400" />
-                <span>database_mysql_xampp.sql</span>
+                <CloudUpload className="w-5 h-5 text-amber-500" />
+                <span>Sinkronisasi Data Awal ke Cloud Firestore</span>
               </div>
-              <p className="text-xs text-slate-500">
-                Skema lengkap 30 tabel InnoDB, 7 SQL Views (termasuk rekap per kelas &amp; bulanan), 3 Triggers otomatis, deteksi AI wajah siswa, notifikasi WA 08.00 WIB, dan data awal.
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Unggah data awal identitas sekolah, sambutan kepala sekolah, berita, galeri, testimoni, sampel PPDB, data siswa SIA, dan pengaturan WA 08.00 WIB ke Cloud Firestore (maksimal 10 dokumen per koleksi agar hemat kuota).
+              </p>
+              <button
+                type="button"
+                disabled={isSeeding}
+                onClick={() => void handleSeedToFirestore()}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#0F4374] hover:bg-blue-900 disabled:opacity-60 text-white font-bold text-xs flex items-center justify-center gap-2"
+              >
+                {isSeeding ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Menyinkronkan ke Firestore...</span>
+                  </>
+                ) : (
+                  <>
+                    <Database className="w-4 h-4 text-amber-300" />
+                    <span>Seed Data Awal ke Firestore</span>
+                  </>
+                )}
+              </button>
+              {!isFirestoreAdmin && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  * Memerlukan sesi login Google Admin terverifikasi agar Firestore Rules mengizinkan penulisan.
+                </p>
+              )}
+            </div>
+
+            <div className="p-6 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm">
+              <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
+                <Code2 className="w-5 h-5 text-slate-600 dark:text-slate-300" />
+                <span>Arsip Skema SQL (Opsional PHP / XAMPP)</span>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Database utama aplikasi web ini sudah beralih penuh ke Firebase Firestore. File SQL tetap tersedia apabila Anda memerlukan arsip ekspor untuk versi PHP Native.
               </p>
               <button
                 type="button"
                 onClick={() => downloadMysqlXamppSqlFile()}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#0F4374] hover:bg-blue-900 text-white font-bold text-xs flex items-center justify-center gap-2"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-2"
               >
                 <Download className="w-4 h-4" />
-                <span>Unduh File .SQL</span>
+                <span>Unduh Arsip .SQL ({RAW_MYSQL_XAMPP_SQL.split('\n').length} baris)</span>
               </button>
-            </div>
-
-            <div className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm">
-              <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-                <Server className="w-4 h-4 text-emerald-600" />
-                <span>koneksi.php (PDO MySQL)</span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Koneksi database MySQL native PHP PDO menggunakan prepared statements untuk XAMPP, Laragon, maupun cPanel.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  downloadFileContent(RAW_PHP_KONEKSI, 'koneksi.php', 'application/x-httpd-php;charset=utf-8;')
-                }
-                className="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                <span>Unduh koneksi.php</span>
-              </button>
-            </div>
-
-            <div className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-sm">
-              <div className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-                <ShieldCheck className="w-4 h-4 text-amber-500" />
-                <span>ppdb.php (Form MySQL)</span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Contoh formulir pendaftaran PPDB yang menyimpan langsung ke tabel <code>ppdb_applicants</code> di MySQL.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  downloadFileContent(RAW_PHP_PPDB, 'ppdb.php', 'application/x-httpd-php;charset=utf-8;')
-                }
-                className="w-full py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-2"
-              >
-                <Download className="w-4 h-4" />
-                <span>Unduh ppdb.php</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="p-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-              <Terminal className="w-4 h-4 text-[#0F4374]" />
-              <span>Panduan Impor Cepat MySQL / XAMPP</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-xl bg-slate-950 text-emerald-300 flex items-center justify-between gap-2">
-                <span className="truncate">mysql -u root -p smk_yapek_db &lt; database_mysql_xampp.sql</span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy('mysql -u root -p smk_yapek_db < database_mysql_xampp.sql', 'cli')}
-                  className="text-slate-300 hover:text-white flex-shrink-0"
-                  title="Salin perintah"
-                >
-                  {copiedKey === 'cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-950 text-sky-300 flex items-center justify-between gap-2">
-                <span className="truncate">mysql://root:@localhost:3306/smk_yapek_db</span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy('mysql://root:@localhost:3306/smk_yapek_db', 'uri')}
-                  className="text-slate-300 hover:text-white flex-shrink-0"
-                  title="Salin URI"
-                >
-                  {copiedKey === 'uri' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Code2 className="w-4 h-4 text-[#0F4374]" />
-                <span>Pratinjau database_mysql_xampp.sql (30 Tabel + 7 Views + 3 Triggers)</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopy(RAW_MYSQL_XAMPP_SQL, 'sql')}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
-              >
-                {copiedKey === 'sql' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Tersalin!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>Salin SQL Lengkap</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4 font-mono text-[11px] text-sky-300 max-h-80 overflow-auto">
-              <pre>{RAW_MYSQL_XAMPP_SQL}</pre>
             </div>
           </div>
         </div>

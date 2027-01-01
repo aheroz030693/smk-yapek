@@ -259,12 +259,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <p className="text-[11px] text-blue-300">58+ Tahun Pengabdian</p>
             </div>
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">{SCHOOL_INFO.stats.alumni}</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">{activeSchoolInfo.stats.alumni}</div>
               <p className="text-xs sm:text-sm text-blue-100 font-medium">Alumni Sukses</p>
               <p className="text-[11px] text-blue-300">Tersebar Nasional & Global</p>
             </div>
             <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl font-extrabold text-amber-400 tracking-tight">{SCHOOL_INFO.stats.industryPartners}</div>
+              <div className="text-3xl sm:text-4xl font-extrabold text-amber-400 tracking-tight">{activeSchoolInfo.stats.industryPartners}</div>
               <p className="text-xs sm:text-sm text-blue-100 font-medium">Kerja Sama DU/DI</p>
               <p className="text-[11px] text-blue-300">BUMN, Multinasional & Swasta</p>
             </div>
@@ -606,7 +606,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <TrendingUp className="w-6 h-6" />
               </div>
               <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">89.4%</div>
+                <div className="text-2xl font-black text-slate-900 dark:text-white">{activeSchoolInfo.stats.jobPlacementRate}</div>
                 <div className="text-xs text-slate-600 dark:text-slate-400 font-medium">Serapan Kerja & Wirausaha Lulusan</div>
               </div>
             </div>
@@ -616,7 +616,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Building2 className="w-6 h-6" />
               </div>
               <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">{SCHOOL_INFO.stats.industryPartners}</div>
+                <div className="text-2xl font-black text-slate-900 dark:text-white">{activeSchoolInfo.stats.industryPartners}</div>
                 <div className="text-xs text-slate-600 dark:text-slate-400 font-medium">Perusahaan Mitra Industri Resmi</div>
               </div>
             </div>
@@ -626,7 +626,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Users className="w-6 h-6" />
               </div>
               <div>
-                <div className="text-2xl font-black text-slate-900 dark:text-white">18.200+</div>
+                <div className="text-2xl font-black text-slate-900 dark:text-white">{activeSchoolInfo.stats.alumni}</div>
                 <div className="text-xs text-slate-600 dark:text-slate-400 font-medium">Jejaring Alumni Aktif Bekerja</div>
               </div>
             </div>

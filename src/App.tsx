@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   ScreenTab, 
   NewsItem, 
@@ -44,6 +44,27 @@ import { ArticleDetailModal } from './components/ArticleDetailModal';
 import { YagoAssistantModal } from './components/YagoAssistantModal';
 import { PhpSourceDownloadModal } from './components/PhpSourceDownloadModal';
 import { SESSION_IDLE_TIMEOUT_MS } from './utils/security';
+import { useFirebase } from './contexts/FirebaseContext';
+import {
+  fetchPublicPortalData,
+  fetchAdminCollections,
+  saveSchoolIdentityToFirestore,
+  saveHeadmasterToFirestore,
+  syncNewsToFirestore,
+  syncApplicantsToFirestore,
+  syncTestimonialsToFirestore,
+  syncGalleryToFirestore,
+  syncAdminsToFirestore,
+  submitPublicTestimonial,
+  dispatchFirestoreSyncedEvent,
+} from './services/firebaseService';
+import {
+  saveStudentRoster,
+  saveAllAttendanceRecords,
+  savePromotionHistory,
+  saveWaSettings,
+  saveWaLogs,
+} from './data/attendanceData';
 import { Sparkles, ArrowUp, ShieldAlert, X } from 'lucide-react';
 
 const stripAdminPassword = (user: AdminUser): AdminUser => {
@@ -73,13 +94,33 @@ export default function App() {
     return INITIAL_APPLICANTS;
   });
 
+  const { authReady, isFirestoreAdmin, setSyncState, signOutFirebase } = useFirebase();
+
+  const runFirestoreWrite = useCallback(
+    (label: string, task: Promise<unknown>) => {
+      if (!isFirestoreAdmin) return;
+      setSyncState('syncing', `Menyimpan ${label} ke Cloud Firestore...`);
+      task
+        .then(() => {
+          setSyncState('synced', `${label} tersimpan di Cloud Firestore.`);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          setSyncState('error', `Gagal menyimpan ${label} ke Firestore: ${msg.slice(0, 140)}`);
+        });
+    },
+    [isFirestoreAdmin, setSyncState]
+  );
+
   const handleUpdateApplicants = (updated: PPDBApplicant[]) => {
+    const prev = applicants;
     setApplicants(updated);
     try {
       localStorage.setItem('smk_yapek_ppdb_applicants_v2', JSON.stringify(updated));
     } catch {
       // ignore
     }
+    runFirestoreWrite('data PPDB', syncApplicantsToFirestore(prev, updated));
   };
   const [selectedArticleId, setSelectedArticleId] = useState<string | null>(null);
 
@@ -103,6 +144,7 @@ export default function App() {
     } catch {
       // ignore
     }
+    runFirestoreWrite('identitas sekolah', saveSchoolIdentityToFirestore(updated));
   };
   const [headmaster, setHeadmaster] = useState<HeadmasterProfile>(INITIAL_HEADMASTER_PROFILE);
   const [testimonials, setTestimonials] = useState<AlumniTestimonial[]>(ALUMNI_TESTIMONIALS);
@@ -119,12 +161,43 @@ export default function App() {
   });
 
   const handleUpdateActivityGallery = (updated: ActivityGalleryItem[]) => {
+    const prev = activityGallery;
     setActivityGallery(updated);
     try {
       localStorage.setItem('smk_yapek_activity_gallery', JSON.stringify(updated));
     } catch {
       // ignore
     }
+    runFirestoreWrite('galeri kegiatan', syncGalleryToFirestore(prev, updated));
+  };
+
+  const handleUpdateNews = (updated: NewsItem[]) => {
+    const prev = newsList;
+    setNewsList(updated);
+    runFirestoreWrite('berita', syncNewsToFirestore(prev, updated));
+  };
+
+  const handleUpdateHeadmaster = (updated: HeadmasterProfile) => {
+    setHeadmaster(updated);
+    runFirestoreWrite('profil kepala sekolah', saveHeadmasterToFirestore(updated));
+  };
+
+  const handleUpdateTestimonials = (updated: AlumniTestimonial[]) => {
+    const prev = testimonials;
+    setTestimonials(updated);
+    runFirestoreWrite('testimoni alumni', syncTestimonialsToFirestore(prev, updated));
+  };
+
+  const handlePPDBSubmitted = (newApplicant: PPDBApplicant) => {
+    setApplicants((prev) => {
+      const next = [newApplicant, ...prev.filter((a) => a.id !== newApplicant.id)];
+      try {
+        localStorage.setItem('smk_yapek_ppdb_applicants_v2', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
   
   // Analytics & Traffic State
@@ -162,12 +235,14 @@ export default function App() {
   });
 
   const handleUpdateAdminUsers = (updated: AdminUser[]) => {
+    const prev = adminUsers;
     setAdminUsers(updated);
     try {
-      localStorage.setItem('smk_yapek_admin_users', JSON.stringify(updated));
+      localStorage.setItem('smk_yapek_admin_users', JSON.stringify(updated.map(stripAdminPassword)));
     } catch {
       // ignore
     }
+    runFirestoreWrite('akun admin', syncAdminsToFirestore(prev, updated));
 
     // Sync logged-in session if current admin was edited (never persist password)
     if (adminUser) {
@@ -184,6 +259,103 @@ export default function App() {
     }
   };
 
+  const refreshPublicFromFirestore = useCallback(async () => {
+    const data = await fetchPublicPortalData();
+    if (data.schoolInfo) {
+      setSchoolInfo(data.schoolInfo);
+      try {
+        localStorage.setItem('smk_yapek_school_info', JSON.stringify(data.schoolInfo));
+      } catch {
+        // ignore
+      }
+    }
+    if (data.headmaster) setHeadmaster(data.headmaster);
+    if (data.newsList && data.newsList.length > 0) setNewsList(data.newsList);
+    if (data.testimonials && data.testimonials.length > 0) setTestimonials(data.testimonials);
+    if (data.galleryItems && data.galleryItems.length > 0) {
+      setActivityGallery(data.galleryItems);
+      try {
+        localStorage.setItem('smk_yapek_activity_gallery', JSON.stringify(data.galleryItems));
+      } catch {
+        // ignore
+      }
+    }
+    return data;
+  }, []);
+
+  const refreshAdminFromFirestore = useCallback(async () => {
+    if (!isFirestoreAdmin) {
+      await refreshPublicFromFirestore();
+      return {
+        publicOnly: true,
+        totalPulled: 0,
+      };
+    }
+    setSyncState('syncing', 'Menarik data terbaru dari Cloud Firestore...');
+    try {
+      const [_, data] = await Promise.all([
+        refreshPublicFromFirestore(),
+        fetchAdminCollections(),
+      ]);
+      if (data.applicants.length > 0) {
+        setApplicants(data.applicants);
+        try {
+          localStorage.setItem('smk_yapek_ppdb_applicants_v2', JSON.stringify(data.applicants));
+        } catch {
+          // ignore
+        }
+      }
+      if (data.allNews.length > 0) setNewsList(data.allNews);
+      if (data.allTestimonials.length > 0) setTestimonials(data.allTestimonials);
+      if (data.admins.length > 0) {
+        const safeAdmins = data.admins.map(stripAdminPassword);
+        setAdminUsers(safeAdmins);
+        try {
+          localStorage.setItem('smk_yapek_admin_users', JSON.stringify(safeAdmins));
+        } catch {
+          // ignore
+        }
+      }
+      if (data.students.length > 0) saveStudentRoster(data.students);
+      if (data.attendance.length > 0) saveAllAttendanceRecords(data.attendance);
+      if (data.promotions.length > 0) savePromotionHistory(data.promotions);
+      if (data.waSettings) saveWaSettings(data.waSettings);
+      if (data.waLogs.length > 0) saveWaLogs(data.waLogs);
+      dispatchFirestoreSyncedEvent();
+      const totalPulled =
+        data.applicants.length +
+        data.allNews.length +
+        data.allTestimonials.length +
+        data.students.length +
+        data.attendance.length +
+        data.promotions.length +
+        data.waLogs.length +
+        data.admins.length;
+      setSyncState('synced', `Tersinkronisasi (${totalPulled} dokumen admin dimuat).`);
+      return {
+        publicOnly: false,
+        totalPulled,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncState('error', `Gagal membaca Cloud Firestore: ${msg.slice(0, 140)}`);
+      throw err;
+    }
+  }, [isFirestoreAdmin, refreshPublicFromFirestore, setSyncState]);
+
+  // Hydrate public portal content from Cloud Firestore on startup
+  useEffect(() => {
+    void refreshPublicFromFirestore();
+  }, [refreshPublicFromFirestore]);
+
+  // Hydrate protected admin collections when Firebase Auth Admin is verified
+  useEffect(() => {
+    if (!authReady || !isFirestoreAdmin) return;
+    void refreshAdminFromFirestore().catch(() => {
+      // Keep cached/local data visible if Firestore read fails
+    });
+  }, [authReady, isFirestoreAdmin, refreshAdminFromFirestore]);
+
   // Auto-logout admin session after 30 minutes of inactivity
   useEffect(() => {
     if (!adminUser) return;
@@ -193,6 +365,7 @@ export default function App() {
       window.clearTimeout(timeoutId);
       timeoutId = window.setTimeout(() => {
         setAdminUser(null);
+        void signOutFirebase();
         try {
           localStorage.removeItem('smk_yapek_admin_session');
         } catch {
@@ -210,7 +383,7 @@ export default function App() {
       window.clearTimeout(timeoutId);
       events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
     };
-  }, [adminUser]);
+  }, [adminUser, signOutFirebase]);
 
   // Sync dark mode with root HTML element
   useEffect(() => {
@@ -278,6 +451,7 @@ export default function App() {
 
   const handleLogoutAdmin = () => {
     setAdminUser(null);
+    void signOutFirebase();
     try {
       localStorage.removeItem('smk_yapek_admin_session');
     } catch {
@@ -288,6 +462,7 @@ export default function App() {
   // Handle new testimonial submitted from frontend
   const handleSubmitTestimonial = (newTestimonial: AlumniTestimonial) => {
     setTestimonials((prev) => [newTestimonial, ...prev]);
+    void submitPublicTestimonial(newTestimonial).catch(() => {});
   };
 
   // Refresh or simulate new visitor activity in traffic
@@ -366,6 +541,7 @@ export default function App() {
         {currentTab === 'ppdb' && (
           <PPDBScreen
             isDarkMode={isDarkMode}
+            onSubmitApplicant={handlePPDBSubmitted}
           />
         )}
         {currentTab === 'sia' && (
@@ -376,11 +552,13 @@ export default function App() {
         {currentTab === 'bkk' && (
           <BKKScreen
             isDarkMode={isDarkMode}
+            schoolInfo={schoolInfo}
           />
         )}
         {currentTab === 'contact' && (
           <ContactScreen
             isDarkMode={isDarkMode}
+            schoolInfo={schoolInfo}
           />
         )}
         {currentTab === 'admin' && (
@@ -400,13 +578,14 @@ export default function App() {
             onUpdateAdminUsers={handleUpdateAdminUsers}
             onLoginSuccess={handleLoginSuccess}
             onLogoutAdmin={handleLogoutAdmin}
-            onUpdateNews={setNewsList}
+            onUpdateNews={handleUpdateNews}
             onUpdateApplicants={handleUpdateApplicants}
             onUpdateSchoolInfo={handleUpdateSchoolInfo}
-            onUpdateHeadmaster={setHeadmaster}
-            onUpdateTestimonials={setTestimonials}
+            onUpdateHeadmaster={handleUpdateHeadmaster}
+            onUpdateTestimonials={handleUpdateTestimonials}
             onUpdateGallery={handleUpdateActivityGallery}
             onRefreshTraffic={handleRefreshTraffic}
+            onRefreshFromFirestore={refreshAdminFromFirestore}
             onSelectArticle={handleOpenArticle}
             onExitAdmin={() => handleTabChange('home')}
             onNavigateToTab={handleTabChange}

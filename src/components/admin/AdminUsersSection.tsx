@@ -120,11 +120,11 @@ export const AVAILABLE_MODULES: {
   },
   { 
     id: 'database', 
-    label: 'Database MySQL', 
-    shortLabel: 'Database MySQL',
-    desc: 'Akses 30 tabel relasional MySQL, 7 SQL Views, 3 Triggers, dan unduhan skrip SQL/PHP', 
+    label: 'Database Firebase', 
+    shortLabel: 'Database Firebase',
+    desc: 'Kelola koleksi Cloud Firestore, aturan keamanan, seed data awal, dan arsip ekspor SQL/PHP', 
     icon: Database, 
-    badgeColor: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-900' 
+    badgeColor: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-900' 
   },
   { 
     id: 'users', 

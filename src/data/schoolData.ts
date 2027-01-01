@@ -741,16 +741,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
 export const ADMIN_USERS: AdminUser[] = [
   {
     id: 'admin-1',
-    name: 'Admin Utama Humas & IT',
-    email: 'admin@smkyapekgombong.sch.id',
+    name: 'Super Admin SMK YAPEK',
+    email: 'junimistikos@gmail.com',
     role: 'Super Admin CMS',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-    password: 'admin123',
     department: 'Unit Sistem Informasi & IT Center',
     phone: '0812-3456-7890',
     status: 'active',
-    permissions: ['articles', 'ppdb', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'security', 'users'],
-    lastLogin: 'Hari ini, 08:30 WIB',
+    permissions: ['articles', 'ppdb', 'attendance', 'gallery', 'testimonials', 'headmaster', 'identity', 'traffic', 'database', 'security', 'users'],
+    lastLogin: 'Tersinkron Firebase Auth',
     createdAt: '01 Juli 2025'
   },
   {
@@ -759,11 +758,10 @@ export const ADMIN_USERS: AdminUser[] = [
     email: 'kepsek@smkyapekgombong.sch.id',
     role: 'Kepala Sekolah',
     avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80',
-    password: 'kepsek123',
     department: 'Pimpinan & Manajemen Sekolah',
     phone: '0813-9876-5432',
     status: 'active',
-    permissions: ['headmaster', 'traffic', 'articles', 'gallery', 'testimonials'],
+    permissions: ['headmaster', 'traffic', 'articles', 'gallery', 'testimonials', 'attendance'],
     lastLogin: 'Kemarin, 16:45 WIB',
     createdAt: '01 Juli 2025'
   },
@@ -773,7 +771,6 @@ export const ADMIN_USERS: AdminUser[] = [
     email: 'redaksi@smkyapekgombong.sch.id',
     role: 'Admin Humas & Redaksi',
     avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=150&q=80',
-    password: 'redaksi123',
     department: 'Humas & Publikasi Digital',
     phone: '0821-4567-8901',
     status: 'active',
@@ -787,11 +784,10 @@ export const ADMIN_USERS: AdminUser[] = [
     email: 'ppdb@smkyapekgombong.sch.id',
     role: 'Admin PPDB & Kesiswaan',
     avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=150&q=80',
-    password: 'ppdb123',
     department: 'Kesiswaan & Panitia PPDB',
     phone: '0857-1122-3344',
     status: 'active',
-    permissions: ['ppdb', 'traffic'],
+    permissions: ['ppdb', 'attendance', 'traffic'],
     lastLogin: '3 hari yang lalu',
     createdAt: '01 Januari 2026'
   }

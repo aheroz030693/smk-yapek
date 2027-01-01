@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { JOB_POSTINGS, SCHOOL_INFO } from '../../data/schoolData';
-import { JobPosting } from '../../types';
+import { JobPosting, SchoolIdentity } from '../../types';
 import { 
   Briefcase, 
   MapPin, 
@@ -18,9 +18,11 @@ import {
 
 interface BKKScreenProps {
   isDarkMode: boolean;
+  schoolInfo?: SchoolIdentity;
 }
 
-export const BKKScreen: React.FC<BKKScreenProps> = ({ isDarkMode }) => {
+export const BKKScreen: React.FC<BKKScreenProps> = ({ isDarkMode, schoolInfo }) => {
+  const activeInfo = schoolInfo || SCHOOL_INFO;
   const [selectedMajorFilter, setSelectedMajorFilter] = useState<string>('SEMUA');
   const [selectedJob, setSelectedJob] = useState<JobPosting | null>(null);
   const [applySuccess, setApplySuccess] = useState(false);
@@ -62,7 +64,7 @@ export const BKKScreen: React.FC<BKKScreenProps> = ({ isDarkMode }) => {
             <TrendingUp className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-2xl font-black text-slate-900 dark:text-white">89.4%</div>
+            <div className="text-2xl font-black text-slate-900 dark:text-white">{activeInfo.stats.jobPlacementRate}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">Tingkat Serapan Kerja Lulusan</div>
           </div>
         </div>
@@ -72,7 +74,7 @@ export const BKKScreen: React.FC<BKKScreenProps> = ({ isDarkMode }) => {
             <Building2 className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-2xl font-black text-slate-900 dark:text-white">{SCHOOL_INFO.stats.industryPartners}</div>
+            <div className="text-2xl font-black text-slate-900 dark:text-white">{activeInfo.stats.industryPartners}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">Perusahaan Mitra DU/DI Resmi</div>
           </div>
         </div>
@@ -82,7 +84,7 @@ export const BKKScreen: React.FC<BKKScreenProps> = ({ isDarkMode }) => {
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-2xl font-black text-slate-900 dark:text-white">18.200+</div>
+            <div className="text-2xl font-black text-slate-900 dark:text-white">{activeInfo.stats.alumni}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">Jejaring Alumni Aktif</div>
           </div>
         </div>

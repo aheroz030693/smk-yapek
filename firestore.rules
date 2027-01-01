@@ -1,0 +1,602 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // GLOBAL SAFETY NET (Default Deny)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // GLOBAL HELPERS & TRUSTED IDENTITY
+    // ===============================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidReqString(data, key, minLen, maxLen) {
+      return (key in data) && data[key] is string && data[key].size() >= minLen && data[key].size() <= maxLen;
+    }
+
+    function isValidOptBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isValidOptNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isValidOptList(data, key, maxSize) {
+      return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxSize);
+    }
+
+    function isSuperAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'junimistikos@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdminEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ===============================================================
+    // VALIDATION BLUEPRINTS
+    // ===============================================================
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'active']) &&
+        data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'department', 'phone',
+          'avatar', 'active', 'permissions', 'lastLogin', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        isValidReqString(data, 'name', 1, 120) &&
+        isValidReqString(data, 'email', 3, 160) &&
+        data.role in [
+          'Super Admin CMS',
+          'Admin Humas & Redaksi',
+          'Kepala Sekolah',
+          'Admin PPDB & Kesiswaan',
+          'Admin BKK & Alumni',
+          'Admin IT & Operator'
+        ] &&
+        data.active is bool &&
+        isValidOptString(data, 'department', 120) &&
+        isValidOptString(data, 'phone', 32) &&
+        isValidOptString(data, 'avatar', 500) &&
+        isValidOptList(data, 'permissions', 20) &&
+        isValidOptString(data, 'lastLogin', 64) &&
+        isValidOptString(data, 'createdAt', 64) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidSchoolIdentity(data) {
+      return data.keys().hasAll(['name', 'shortName', 'npsn', 'email']) &&
+        data.keys().hasOnly([
+          'name', 'shortName', 'motto', 'tagline', 'logo', 'npsn', 'accreditation',
+          'establishedYear', 'address', 'phone', 'altPhone', 'whatsapp', 'email',
+          'website', 'instagram', 'instagramHandle', 'vision', 'missions', 'stats', 'updatedAt'
+        ]) &&
+        isValidReqString(data, 'name', 1, 120) &&
+        isValidReqString(data, 'shortName', 1, 40) &&
+        isValidReqString(data, 'npsn', 1, 30) &&
+        isValidReqString(data, 'email', 3, 120) &&
+        isValidOptString(data, 'motto', 200) &&
+        isValidOptString(data, 'tagline', 240) &&
+        isValidOptString(data, 'logo', 500) &&
+        isValidOptString(data, 'accreditation', 40) &&
+        isValidOptString(data, 'establishedYear', 16) &&
+        isValidOptString(data, 'address', 300) &&
+        isValidOptString(data, 'phone', 40) &&
+        isValidOptString(data, 'altPhone', 40) &&
+        isValidOptString(data, 'whatsapp', 40) &&
+        isValidOptString(data, 'website', 200) &&
+        isValidOptString(data, 'instagram', 200) &&
+        isValidOptString(data, 'instagramHandle', 80) &&
+        isValidOptString(data, 'vision', 600) &&
+        isValidOptList(data, 'missions', 15) &&
+        (!('stats' in data) || data.stats is map) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidHeadmaster(data) {
+      return data.keys().hasAll(['name', 'title']) &&
+        data.keys().hasOnly([
+          'name', 'title', 'nip', 'avatar', 'period', 'quote',
+          'speechGreeting', 'speechContent1', 'speechContent2', 'speechClosing', 'updatedAt'
+        ]) &&
+        isValidReqString(data, 'name', 1, 120) &&
+        isValidReqString(data, 'title', 1, 120) &&
+        isValidOptString(data, 'nip', 60) &&
+        isValidOptString(data, 'avatar', 500) &&
+        isValidOptString(data, 'period', 60) &&
+        isValidOptString(data, 'quote', 400) &&
+        isValidOptString(data, 'speechGreeting', 200) &&
+        isValidOptString(data, 'speechContent1', 2000) &&
+        isValidOptString(data, 'speechContent2', 2000) &&
+        isValidOptString(data, 'speechClosing', 1000) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidNews(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'summary', 'content', 'author', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'date', 'image', 'summary', 'content', 'author',
+          'views', 'tags', 'status', 'isHeadline', 'relatedArticleIds', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'title', 1, 220) &&
+        data.category in ['Akademik', 'Prestasi', 'Kegiatan', 'PPDB', 'BKK'] &&
+        isValidReqString(data, 'summary', 1, 600) &&
+        isValidReqString(data, 'content', 1, 15000) &&
+        isValidReqString(data, 'author', 1, 120) &&
+        data.status in ['published', 'draft'] &&
+        isValidOptString(data, 'date', 60) &&
+        isValidOptString(data, 'image', 500) &&
+        isValidOptNumber(data, 'views', 0, 10000000) &&
+        isValidOptList(data, 'tags', 20) &&
+        isValidOptBool(data, 'isHeadline') &&
+        isValidOptList(data, 'relatedArticleIds', 10) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidPPDBApplicant(data) {
+      return data.keys().hasAll([
+          'id', 'nisn', 'fullName', 'gender', 'originSchool',
+          'firstMajor', 'track', 'avgReportScore', 'status', 'registeredAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'nisn', 'fullName', 'gender', 'birthPlace', 'birthDate', 'originSchool',
+          'parentName', 'parentPhone', 'email', 'address', 'firstMajor', 'secondMajor',
+          'track', 'avgReportScore', 'status', 'notes', 'verifiedBy', 'verifiedAt', 'registeredAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'nisn', 4, 20) &&
+        data.nisn.matches('^[0-9]{4,20}$') &&
+        isValidReqString(data, 'fullName', 2, 140) &&
+        data.gender in ['Laki-laki', 'Perempuan'] &&
+        isValidReqString(data, 'originSchool', 2, 160) &&
+        isValidReqString(data, 'firstMajor', 1, 40) &&
+        isValidOptString(data, 'secondMajor', 40) &&
+        data.track in ['Reguler', 'Prestasi', 'Afirmasi / KIP'] &&
+        data.avgReportScore is number &&
+        data.avgReportScore >= 0 &&
+        data.avgReportScore <= 100 &&
+        data.status in [
+          'Menunggu Verifikasi', 'Berkas Lengkap', 'Lolos Seleksi Administrasi',
+          'Diterima', 'Cadangan', 'Ditolak'
+        ] &&
+        isValidOptString(data, 'birthPlace', 100) &&
+        isValidOptString(data, 'birthDate', 20) &&
+        isValidOptString(data, 'parentName', 140) &&
+        isValidOptString(data, 'parentPhone', 32) &&
+        isValidOptString(data, 'email', 160) &&
+        isValidOptString(data, 'address', 350) &&
+        isValidOptString(data, 'notes', 500) &&
+        isValidOptString(data, 'verifiedBy', 120) &&
+        isValidOptString(data, 'verifiedAt', 64) &&
+        isValidReqString(data, 'registeredAt', 4, 64);
+    }
+
+    function isValidPPDBStatus(data) {
+      return data.keys().hasAll(['id', 'displayName', 'firstMajor', 'track', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'nisn', 'displayName', 'firstMajor', 'track', 'status', 'registeredAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidOptString(data, 'nisn', 20) &&
+        isValidReqString(data, 'displayName', 2, 140) &&
+        isValidReqString(data, 'firstMajor', 1, 40) &&
+        data.track in ['Reguler', 'Prestasi', 'Afirmasi / KIP'] &&
+        data.status in [
+          'Menunggu Verifikasi', 'Berkas Lengkap', 'Lolos Seleksi Administrasi',
+          'Diterima', 'Cadangan', 'Ditolak'
+        ] &&
+        isValidOptString(data, 'registeredAt', 64) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidTestimonial(data) {
+      return data.keys().hasAll(['id', 'name', 'graduationYear', 'major', 'content', 'rating', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'name', 'graduationYear', 'major', 'role', 'company', 'avatar',
+          'content', 'rating', 'highlight', 'status', 'submittedAt', 'sharedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'name', 2, 120) &&
+        data.graduationYear is number &&
+        data.graduationYear >= 1967 &&
+        data.graduationYear <= 2050 &&
+        isValidReqString(data, 'major', 1, 60) &&
+        isValidReqString(data, 'content', 5, 1200) &&
+        data.rating is number &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        data.status in ['approved', 'pending', 'rejected'] &&
+        isValidOptString(data, 'role', 120) &&
+        isValidOptString(data, 'company', 140) &&
+        isValidOptString(data, 'avatar', 500) &&
+        isValidOptString(data, 'highlight', 180) &&
+        isValidOptString(data, 'submittedAt', 64) &&
+        isValidOptString(data, 'sharedAt', 64);
+    }
+
+    function isValidGallery(data) {
+      return data.keys().hasAll(['id', 'title', 'activityType', 'date', 'image', 'caption']) &&
+        data.keys().hasOnly([
+          'id', 'title', 'activityType', 'date', 'location', 'image',
+          'caption', 'photographer', 'featured'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'title', 2, 160) &&
+        data.activityType in [
+          'Praktik Kejuruan', 'Ekstrakurikuler', 'Upacara & Apel',
+          'Kunjungan Industri', 'Lomba & Prestasi', 'Sosial & Rohani'
+        ] &&
+        isValidReqString(data, 'date', 4, 40) &&
+        isValidReqString(data, 'image', 1, 500) &&
+        isValidReqString(data, 'caption', 1, 600) &&
+        isValidOptString(data, 'location', 120) &&
+        isValidOptString(data, 'photographer', 100) &&
+        isValidOptBool(data, 'featured');
+    }
+
+    function isValidSiaStudent(data) {
+      return data.keys().hasAll(['id', 'nis', 'fullName', 'className', 'majorCode', 'academicYear', 'status']) &&
+        data.keys().hasOnly([
+          'id', 'nis', 'nisn', 'fullName', 'initials', 'className', 'majorCode',
+          'academicYear', 'homeroomTeacher', 'parentName', 'parentPhone',
+          'faceEnrolled', 'faceEnrolledAt', 'facePhotoRef', 'status'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'nis', 1, 40) &&
+        isValidOptString(data, 'nisn', 30) &&
+        isValidReqString(data, 'fullName', 2, 140) &&
+        isValidOptString(data, 'initials', 8) &&
+        isValidReqString(data, 'className', 1, 40) &&
+        isValidReqString(data, 'majorCode', 1, 20) &&
+        isValidReqString(data, 'academicYear', 4, 20) &&
+        isValidOptString(data, 'homeroomTeacher', 120) &&
+        isValidOptString(data, 'parentName', 120) &&
+        (!('parentPhone' in data) || data.parentPhone == null || data.parentPhone == '' ||
+          (data.parentPhone is string && data.parentPhone.size() <= 20 && data.parentPhone.matches('^62[0-9]{8,13}$'))) &&
+        isValidOptBool(data, 'faceEnrolled') &&
+        isValidOptString(data, 'faceEnrolledAt', 64) &&
+        isValidOptString(data, 'facePhotoRef', 500) &&
+        data.status in ['Aktif', 'Cuti', 'Lulus', 'Pindah'];
+    }
+
+    function isValidSiaAttendance(data) {
+      return data.keys().hasAll(['id', 'studentId', 'attendanceDate', 'attendanceMonth', 'status', 'attendanceMethod', 'aiVerified']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'attendanceDate', 'attendanceMonth', 'checkInTime',
+          'status', 'attendanceMethod', 'aiVerified', 'aiConfidence', 'aiSummary',
+          'hasSnapshot', 'location', 'notes'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.studentId) &&
+        isValidReqString(data, 'attendanceDate', 10, 16) &&
+        data.attendanceDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        isValidReqString(data, 'attendanceMonth', 7, 10) &&
+        data.attendanceMonth.matches('^[0-9]{4}-[0-9]{2}$') &&
+        isValidOptString(data, 'checkInTime', 16) &&
+        data.status in ['Hadir', 'Terlambat', 'Sakit', 'Izin', 'Alpa'] &&
+        data.attendanceMethod in ['Kamera AI', 'Manual', 'Surat Izin'] &&
+        data.aiVerified is bool &&
+        isValidOptNumber(data, 'aiConfidence', 0, 100) &&
+        isValidOptString(data, 'aiSummary', 300) &&
+        isValidOptBool(data, 'hasSnapshot') &&
+        isValidOptString(data, 'location', 140) &&
+        isValidOptString(data, 'notes', 300);
+    }
+
+    function isValidSiaPromotion(data) {
+      return data.keys().hasAll(['id', 'studentId', 'nis', 'studentName', 'fromClass', 'toClass', 'actionType', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'nis', 'studentName', 'fromClass', 'toClass',
+          'fromAcademicYear', 'toAcademicYear', 'actionType', 'notes', 'processedBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'studentId', 1, 128) &&
+        isValidReqString(data, 'nis', 1, 40) &&
+        isValidReqString(data, 'studentName', 1, 140) &&
+        isValidReqString(data, 'fromClass', 1, 40) &&
+        isValidReqString(data, 'toClass', 1, 40) &&
+        isValidOptString(data, 'fromAcademicYear', 20) &&
+        isValidOptString(data, 'toAcademicYear', 20) &&
+        data.actionType in ['Naik Kelas', 'Tinggal Kelas', 'Lulus', 'Pindah'] &&
+        isValidOptString(data, 'notes', 300) &&
+        isValidOptString(data, 'processedBy', 120) &&
+        isValidReqString(data, 'createdAt', 4, 64);
+    }
+
+    function isValidWaSettings(data) {
+      return data.keys().hasAll(['enabled', 'scheduleTime', 'notifyPresent', 'notifyAbsent']) &&
+        data.keys().hasOnly([
+          'enabled', 'scheduleTime', 'notifyPresent', 'notifyAbsent',
+          'templatePresent', 'templateAbsent', 'lastRunDate', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        isValidReqString(data, 'scheduleTime', 4, 10) &&
+        data.notifyPresent is bool &&
+        data.notifyAbsent is bool &&
+        isValidOptString(data, 'templatePresent', 1000) &&
+        isValidOptString(data, 'templateAbsent', 1000) &&
+        isValidOptString(data, 'lastRunDate', 20) &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidWaLog(data) {
+      return data.keys().hasAll(['id', 'studentId', 'studentName', 'parentPhone', 'notificationDate', 'deliveryStatus', 'sentAt']) &&
+        data.keys().hasOnly([
+          'id', 'studentId', 'nis', 'studentName', 'className', 'parentPhone',
+          'notificationDate', 'scheduledTime', 'attendanceStatus', 'messageBody',
+          'deliveryStatus', 'gatewayResponse', 'sentAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'studentId', 1, 128) &&
+        isValidOptString(data, 'nis', 40) &&
+        isValidReqString(data, 'studentName', 1, 140) &&
+        isValidOptString(data, 'className', 40) &&
+        isValidReqString(data, 'parentPhone', 1, 24) &&
+        isValidReqString(data, 'notificationDate', 4, 20) &&
+        isValidOptString(data, 'scheduledTime', 30) &&
+        isValidOptString(data, 'attendanceStatus', 40) &&
+        isValidOptString(data, 'messageBody', 1200) &&
+        data.deliveryStatus in ['Terkirim', 'Simulasi', 'Antrean', 'Gagal'] &&
+        isValidOptString(data, 'gatewayResponse', 300) &&
+        isValidReqString(data, 'sentAt', 4, 64);
+    }
+
+    function isValidChecklist(data) {
+      return data.keys().hasAll(['items']) &&
+        data.keys().hasOnly(['items', 'updatedAt']) &&
+        data.items is list &&
+        data.items.size() <= 50 &&
+        isValidOptString(data, 'updatedAt', 64);
+    }
+
+    function isValidAuthAuditLog(data) {
+      return data.keys().hasAll(['id', 'email', 'event', 'detail', 'timestamp']) &&
+        data.keys().hasOnly(['id', 'email', 'event', 'detail', 'timestamp']) &&
+        isValidId(data.id) &&
+        isValidReqString(data, 'email', 1, 160) &&
+        isValidReqString(data, 'event', 1, 40) &&
+        isValidReqString(data, 'detail', 1, 300) &&
+        isValidReqString(data, 'timestamp', 4, 64);
+    }
+
+    // ===============================================================
+    // COLLECTION RULES
+    // ===============================================================
+
+    // Startup health check (read-only, non-sensitive)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Trusted Admin RBAC Registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdmin(incoming()) && isAdmin() && incoming().uid == uid;
+      allow update: if isValidId(uid) && isValidAdmin(incoming()) && isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'email', 'role', 'department', 'phone',
+          'avatar', 'active', 'permissions', 'lastLogin', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isSuperAdminEmail();
+    }
+
+    // School Identity (Public read, Admin write)
+    match /school_identity/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isValidId(docId) && isValidSchoolIdentity(incoming()) && isAdmin();
+      allow update: if isValidId(docId) && isValidSchoolIdentity(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortName', 'motto', 'tagline', 'logo', 'npsn', 'accreditation',
+          'establishedYear', 'address', 'phone', 'altPhone', 'whatsapp', 'email',
+          'website', 'instagram', 'instagramHandle', 'vision', 'missions', 'stats', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Headmaster Profile (Public read, Admin write)
+    match /headmaster_profile/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create: if isValidId(docId) && isValidHeadmaster(incoming()) && isAdmin();
+      allow update: if isValidId(docId) && isValidHeadmaster(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'title', 'nip', 'avatar', 'period', 'quote',
+          'speechGreeting', 'speechContent1', 'speechContent2', 'speechClosing', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // News Articles (Published public read; draft admin-only)
+    match /news/{newsId} {
+      allow get: if isValidId(newsId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create: if isValidId(newsId) && isValidNews(incoming()) && isAdmin();
+      allow update: if isValidId(newsId) && isValidNews(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'date', 'image', 'summary', 'content', 'author',
+          'views', 'tags', 'status', 'isHeadline', 'relatedArticleIds', 'updatedAt'
+        ]);
+      allow delete: if isValidId(newsId) && isAdmin();
+    }
+
+    // PPDB Applicants (STRICT PII: Public create-only; Admin read/update/delete)
+    match /ppdb_applicants/{applicantId} {
+      allow get: if isValidId(applicantId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(applicantId) && isValidPPDBApplicant(incoming()) &&
+        incoming().id == applicantId &&
+        incoming().status == 'Menunggu Verifikasi';
+      allow update: if isValidId(applicantId) && isValidPPDBApplicant(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().registeredAt == existing().registeredAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nisn', 'fullName', 'gender', 'birthPlace', 'birthDate', 'originSchool',
+          'parentName', 'parentPhone', 'email', 'address', 'firstMajor', 'secondMajor',
+          'track', 'avgReportScore', 'status', 'notes', 'verifiedBy', 'verifiedAt'
+        ]);
+      allow delete: if isValidId(applicantId) && isAdmin();
+    }
+
+    // PPDB Public Status Projection (PII-free exact-ID lookup only; no list scraping)
+    match /ppdb_status/{applicantId} {
+      allow get: if isValidId(applicantId);
+      allow list: if isAdmin();
+      allow create: if isValidId(applicantId) && isValidPPDBStatus(incoming()) &&
+        incoming().id == applicantId &&
+        (isAdmin() || incoming().status == 'Menunggu Verifikasi');
+      allow update: if isValidId(applicantId) && isValidPPDBStatus(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nisn', 'displayName', 'firstMajor', 'track', 'status', 'registeredAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(applicantId) && isAdmin();
+    }
+
+    // Alumni Testimonials (Public reads approved only; public submits pending only)
+    match /alumni_testimonials/{testimonialId} {
+      allow get: if isValidId(testimonialId) && (existing().status == 'approved' || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow create: if isValidId(testimonialId) && isValidTestimonial(incoming()) &&
+        incoming().id == testimonialId &&
+        (isAdmin() || incoming().status == 'pending');
+      allow update: if isValidId(testimonialId) && isValidTestimonial(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'graduationYear', 'major', 'role', 'company', 'avatar',
+          'content', 'rating', 'highlight', 'status', 'sharedAt'
+        ]);
+      allow delete: if isValidId(testimonialId) && isAdmin();
+    }
+
+    // Activity Gallery (Public read, Admin write)
+    match /activity_gallery/{galleryId} {
+      allow get: if isValidId(galleryId);
+      allow list: if true;
+      allow create: if isValidId(galleryId) && isValidGallery(incoming()) && isAdmin();
+      allow update: if isValidId(galleryId) && isValidGallery(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'activityType', 'date', 'location', 'image',
+          'caption', 'photographer', 'featured'
+        ]);
+      allow delete: if isValidId(galleryId) && isAdmin();
+    }
+
+    // SIA Students Roster (STRICT PII: parent WhatsApp number - Admin only)
+    match /sia_students/{studentId} {
+      allow get: if isValidId(studentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(studentId) && isValidSiaStudent(incoming()) && isAdmin();
+      allow update: if isValidId(studentId) && isValidSiaStudent(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'nis', 'nisn', 'fullName', 'initials', 'className', 'majorCode',
+          'academicYear', 'homeroomTeacher', 'parentName', 'parentPhone',
+          'faceEnrolled', 'faceEnrolledAt', 'facePhotoRef', 'status'
+        ]);
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    // SIA Attendance Logs (Admin full access; student check-in create allowed)
+    match /sia_attendance/{recordId} {
+      allow get: if isValidId(recordId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(recordId) && isValidSiaAttendance(incoming()) &&
+        incoming().id == recordId;
+      allow update: if isValidId(recordId) && isValidSiaAttendance(incoming()) && isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentId', 'attendanceDate', 'attendanceMonth', 'checkInTime',
+          'status', 'attendanceMethod', 'aiVerified', 'aiConfidence', 'aiSummary',
+          'hasSnapshot', 'location', 'notes'
+        ]);
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // SIA Student Promotion History (Admin only)
+    match /sia_promotions/{promotionId} {
+      allow get: if isValidId(promotionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(promotionId) && isValidSiaPromotion(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(promotionId) && isAdmin();
+    }
+
+    // WhatsApp Automation Settings (Admin only)
+    match /wa_settings/{docId} {
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(docId) && isValidWaSettings(incoming()) && isAdmin();
+      allow update: if isValidId(docId) && isValidWaSettings(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'scheduleTime', 'notifyPresent', 'notifyAbsent',
+          'templatePresent', 'templateAbsent', 'lastRunDate', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // WhatsApp Dispatch Logs (STRICT PII: parentPhone - Admin only)
+    match /wa_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidWaLog(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // Security Checklist (Admin only)
+    match /security_checklists/{docId} {
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(docId) && isValidChecklist(incoming()) && isAdmin();
+      allow update: if isValidId(docId) && isValidChecklist(incoming()) && isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['items', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Auth Audit Logs (Immutable append-only; Admin read/create)
+    match /auth_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAuthAuditLog(incoming()) && isAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

@@ -28,6 +28,7 @@ import { AdminPPDBSection } from '../admin/AdminPPDBSection';
 import { AdminSecuritySection } from '../admin/AdminSecuritySection';
 import { AdminUsersSection } from '../admin/AdminUsersSection';
 import { DEFAULT_ROLE_PERMISSIONS, ADMIN_USERS } from '../../data/schoolData';
+import { useFirebase } from '../../contexts/FirebaseContext';
 import { 
   ShieldCheck, 
   ShieldAlert,
@@ -155,6 +156,7 @@ interface AdminScreenProps {
   onUpdateTestimonials: (updated: AlumniTestimonial[]) => void;
   onUpdateGallery?: (updated: ActivityGalleryItem[]) => void;
   onRefreshTraffic?: () => void;
+  onRefreshFromFirestore?: () => Promise<{ publicOnly: boolean; totalPulled: number }>;
   onSelectArticle: (articleId: string) => void;
   onExitAdmin: () => void;
   onNavigateToTab?: (tab: ScreenTab) => void;
@@ -187,12 +189,14 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
   onUpdateTestimonials,
   onUpdateGallery,
   onRefreshTraffic,
+  onRefreshFromFirestore,
   onSelectArticle,
   onExitAdmin,
   onNavigateToTab,
   isDarkMode,
   onOpenPhpDownload
 }) => {
+  const { firestoreConnected, isFirestoreAdmin, syncStatus, syncDetail, lastSyncAt } = useFirebase();
   // Active Tab in Admin
   const [activeAdminTab, setActiveAdminTab] = useState<AdminTab>('traffic');
 
@@ -616,10 +620,10 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
     },
     {
       id: 'database',
-      label: 'Database MySQL',
+      label: 'Database Firebase',
       icon: Database,
-      badge: 'MySQL',
-      badgeColor: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-sky-300'
+      badge: 'Firestore',
+      badgeColor: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
     },
     { 
       id: 'security', 
@@ -649,12 +653,37 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
               <ShieldCheck className="w-6 h-6 text-amber-400" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-black text-slate-900 dark:text-white">
                   CMS SMK YAPEK GOMBONG
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
                   v2.6 Terpadu
+                </span>
+                <span
+                  title={syncDetail || (isFirestoreAdmin ? 'Terhubung penuh ke Firebase Firestore' : 'Koneksi Firestore aktif (login Google untuk menulis)')}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                    syncStatus === 'error'
+                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                      : syncStatus === 'syncing'
+                        ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300'
+                        : firestoreConnected && isFirestoreAdmin
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}
+                >
+                  <Database className="w-2.5 h-2.5" />
+                  <span>
+                    {syncStatus === 'error'
+                      ? 'Error Sinkron Firestore'
+                      : syncStatus === 'syncing'
+                        ? 'Menyinkronkan...'
+                        : firestoreConnected && isFirestoreAdmin
+                          ? `Firestore Live${lastSyncAt ? ` • ${lastSyncAt}` : ''}`
+                          : firestoreConnected
+                            ? 'Firestore Read-Only (Tautkan Google)'
+                            : 'Firestore Offline'}
+                  </span>
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1068,12 +1097,13 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
           />
         )}
 
-        {/* TAB 7: DATABASE MYSQL */}
+        {/* TAB 7: DATABASE FIREBASE */}
         {userHasAccess('database') && activeAdminTab === 'database' && (
           <AdminDatabaseSection
             newsList={newsList}
             applicants={applicants}
             schoolInfo={schoolInfo}
+            headmaster={headmaster}
             adminUsers={adminUsers}
             testimonials={testimonials}
             galleryItems={galleryItems}
@@ -1082,6 +1112,7 @@ export const AdminScreen: React.FC<AdminScreenProps> = ({
             onUpdateSchoolInfo={onUpdateSchoolInfo}
             onUpdateTestimonials={onUpdateTestimonials}
             onUpdateGallery={onUpdateGallery}
+            onRefreshFromFirestore={onRefreshFromFirestore}
             isDarkMode={isDarkMode}
           />
         )}
